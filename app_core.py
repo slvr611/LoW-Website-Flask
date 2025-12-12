@@ -47,116 +47,11 @@ def format_discord_link(text):
     return formatted_text
 
 category_data = {
-    "nations": {"pluralName": "Nations", "singularName": "Nation", "database": mongo.db.nations},
-    "regions": {"pluralName": "Regions", "singularName": "Region", "database": mongo.db.regions},
-    "races": {"pluralName": "Races", "singularName": "Race", "database": mongo.db.races},
-    "cultures": {"pluralName": "Cultures", "singularName": "Culture", "database": mongo.db.cultures},
-    "religions": {"pluralName": "Religions", "singularName": "Religion", "database": mongo.db.religions},
-    "merchants": {"pluralName": "Merchants", "singularName": "Merchant", "database": mongo.db.merchants},
-    "mercenaries": {"pluralName": "Mercenaries", "singularName": "Mercenary", "database": mongo.db.mercenaries},
-    "factions": {"pluralName": "Factions", "singularName": "Faction", "database": mongo.db.factions},
-    "characters": {"pluralName": "Characters", "singularName": "Character", "database": mongo.db.characters},
-    "players": {"pluralName": "Players", "singularName": "Player", "database": mongo.db.players},
-    "artifacts": {"pluralName": "Artifacts", "singularName": "Artifact", "database": mongo.db.artifacts},
-    "spells": {"pluralName": "Spells", "singularName": "Spell", "database": mongo.db.spells},
-    "wonders": {"pluralName": "Wonders", "singularName": "Wonder", "database": mongo.db.wonders},
-    "markets": {"pluralName": "Markets", "singularName": "Market", "database": mongo.db.markets},
-    "market_links": {"pluralName": "Market Links", "singularName": "Market Link", "database": mongo.db.market_links},
-    "wars": {"pluralName": "Wars", "singularName": "War", "database": mongo.db.wars},
-    "diplo_relations": {"pluralName": "Diplomatic Relations", "singularName": "Diplomatic Relation", "database": mongo.db.diplo_relations},
-    "pops": {"pluralName": "Pops", "singularName": "Pop", "database": mongo.db.pops},
-    "trades": {"pluralName": "Trades", "singularName": "Trade", "database": mongo.db.trades},
-    "events": {"pluralName": "Events", "singularName": "Event", "database": mongo.db.events},
-    "changes": {"pluralName": "Changes", "singularName": "Change", "database": mongo.db.changes},
-    "global_modifiers": {"pluralName": "Global Modifiers", "singularName": "Global Modifiers", "database": mongo.db.global_modifiers},
-    "units": {"pluralName": "Units", "singularName": "Unit", "database": mongo.db.units}
 }
 
-rarity_rankings = {"Mythical": 0, "Legendary": 1, "Great": 2, "Good": 3, "Mundane": 4}
-
-json_files = ["jobs", "tech", "nation_districts", "nation_imperial_districts", "mercenary_districts",
-                "merchant_production_districts", "merchant_specialty_districts", "merchant_luxury_districts",
-                "cities", "terrains", "walls", "positive_titles", "negative_titles", "meta_mods"]
-land_unit_json_files = ["ancient_magical_land_units", "ancient_mundane_land_units", "ancient_unique_land_units",
-                         "classical_magical_land_units", "classical_mundane_land_units", "classical_unique_land_units",
-                         "imperial_generic_units", "imperial_unique_units"]
-naval_unit_json_files = ["ancient_mundane_naval_units", "classical_magical_naval_units", "classical_mundane_naval_units"]
-misc_unit_json_files = ["ruler_units", "void_units"]
-unit_json_files = land_unit_json_files + naval_unit_json_files + misc_unit_json_files
-unit_json_file_titles = ["Ancient Magical Land Units", "Ancient Mundane Land Units", "Ancient Unique Land Units",
-                        "Classical Magical Land Units", "Classical Mundane Land Units", "Classical Unique Land Units",
-                        "Imperial Generic Units", "Imperial Unique Units", 
-                        "Ancient Mundane Naval Units", "Classical Magical Naval Units", "Classical Mundane Naval Units",
-                        "Ruler Units", "Void Units"]
-json_data = {"general_resources": [
-            {"key": "food", "name": "Food", "base_storage": 20, "base_price": 50},
-            {"key": "wood", "name": "Wood", "base_storage": 15, "base_price": 75},
-            {"key": "stone", "name": "Stone", "base_storage": 15, "base_price": 75},
-            {"key": "mounts", "name": "Mounts", "base_storage": 15, "base_price": 75},
-            {"key": "research", "name": "Research", "base_storage": 0},
-            {"key": "magic", "name": "Magic", "base_storage": 10, "base_price": 100}
-        ],
-        "unique_resources": [
-            {"key": "bronze", "name": "Bronze", "base_storage": 5, "base_price": 125},
-            {"key": "iron", "name": "Iron", "base_storage": 0, "base_price": 150},
-        ],
-        "luxury_resources": [
-            {"key": "narcotics", "name": "Narcotics", "base_price": 300},
-            {"key": "spices", "name": "Spices", "base_price": 300},
-            {"key": "medicinal_herbs", "name": "Medicinal Herbs", "base_price": 300},
-            {"key": "dyes", "name": "dyes", "base_price": 300},
-            {"key": "magical_crystals", "name": "Magical Crystals", "base_price": 300},
-            {"key": "gold", "name": "Gold", "base_price": 300},
-            {"key": "moonstone", "name": "Moonstone", "base_price": 300},
-            {"key": "furs", "name": "Furs", "base_price": 300},
-            {"key": "quintessence", "name": "Quintessence", "base_price": 300},
-        ],
-        "slot_types": {
-            "no_slot": {"progress_per_tick": 0, "name": "No Slot"},
-            "0_progress_slot": {"progress_per_tick": 0, "name": "0 Progress Slot"},
-            "1_progress_slot": {"progress_per_tick": 1, "name": "1 Progress Slot"},
-            "2_progress_slot": {"progress_per_tick": 2, "name": "2 Progress Slot"},
-            "3_progress_slot": {"progress_per_tick": 3, "name": "3 Progress Slot"},
-            "4_progress_slot": {"progress_per_tick": 4, "name": "4 Progress Slot"},
-            "tier_1_spell_slot": {"progress_per_tick": 1, "name": "Tier 1 Spell Slot"},
-            "tier_2_spell_slot": {"progress_per_tick": 2, "name": "Tier 2 Spell Slot"},
-            "tier_3_spell_slot": {"progress_per_tick": 3, "name": "Tier 3 Spell Slot"}
-        },
-        "district_slot_pop_requirements": [
-            5, 10, 15, 20, 25, 30
-        ],
-        "overcap_pops_per_district_slot": 10
+json_files = []
+json_data = {
 }
-
-temperament_enum = ["Player", "Neutral", "Friendly", "Hostile", "Withdrawn", "Curious", "Supremacist", "Zealous"]
-
-base_temperament_odds = {
-    "Player": 0,
-    "Neutral": 0.15,
-    "Friendly": 0.2,
-    "Hostile": 0.2,
-    "Withdrawn": 0.1,
-    "Curious": 0.15,
-    "Supremacist": 0.1,
-    "Zealous": 0.1
-}
-
-cultural_trait_temperament_modifiers = {
-    "Absolutist": {"Player": 0, "Neutral": 0, "Friendly": -0.05, "Hostile": 0, "Withdrawn": 0, "Curious": -0.05, "Supremacist": 0.1, "Zealous": 0},
-    "Communalist": {"Player": 0, "Neutral": -0.05, "Friendly": 0.05, "Hostile": 0, "Withdrawn": 0.05, "Curious": -0.05, "Supremacist": 0, "Zealous": 0},
-    "Egalitarian": {"Player": 0, "Neutral": 0, "Friendly": 0.05, "Hostile": 0.05, "Withdrawn": -0.05, "Curious": 0, "Supremacist": -0.05, "Zealous": 0},
-    "Individualist": {"Player": 0, "Neutral": 0, "Friendly": 0, "Hostile": 0, "Withdrawn": 0.05, "Curious": 0.05, "Supremacist": -0.05, "Zealous": -0.05},
-    "Isolationist": {"Player": 0, "Neutral": -0.05, "Friendly": 0, "Hostile": 0, "Withdrawn": 0.2, "Curious": -0.05, "Supremacist": -0.05, "Zealous": -0.05},
-    "Mercantilist": {"Player": 0, "Neutral": 0, "Friendly": 0.09, "Hostile": -0.09, "Withdrawn": -0.09, "Curious": 0.09, "Supremacist": 0, "Zealous": 0},
-    "Militarist": {"Player": 0, "Neutral": -0.06, "Friendly": -0.09, "Hostile": 0.11, "Withdrawn": -0.06, "Curious": 0, "Supremacist": 0.05, "Zealous": 0.05},
-    "Pacifist": {"Player": 0, "Neutral": -0.05, "Friendly": 0.09, "Hostile": -0.09, "Withdrawn": 0, "Curious": 0, "Supremacist": 0, "Zealous": 0},
-    "Progressive": {"Player": 0, "Neutral": -0.05, "Friendly": 0, "Hostile": 0, "Withdrawn": -0.05, "Curious": 0.1, "Supremacist": 0, "Zealous": 0},
-    "Secular": {"Player": 0, "Neutral": -0.05, "Friendly": 0.04, "Hostile": 0, "Withdrawn": 0, "Curious": 0.06, "Supremacist": 0.04, "Zealous": -0.09},
-    "Spiritualist": {"Player": 0, "Neutral": -0.05, "Friendly": 0, "Hostile": 0, "Withdrawn": 0, "Curious": -0.05, "Supremacist": 0, "Zealous": 0.1},
-    "Traditionalist": {"Player": 0, "Neutral": 0, "Friendly": 0, "Hostile": 0, "Withdrawn": 0, "Curious": -0.09, "Supremacist": 0.05, "Zealous": 0.04}
-}
-
-character_stats = ["rulership", "cunning", "charisma", "prowess", "magic", "strategy"]
 
 def load_json(file_path):
     with open(file_path, "r") as file:
@@ -189,9 +84,6 @@ for data_type in category_data:
 
 for file in json_files:
     json_data[file] = load_json("json-data/" + file + ".json")
-
-for file in unit_json_files:
-    json_data[file] = load_json("json-data/units/" + file + ".json")
 
 def upload_to_s3(file_path, s3_key):
     """Upload a file to S3 bucket"""
