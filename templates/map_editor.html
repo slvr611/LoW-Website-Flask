@@ -111,5 +111,8 @@
         <ul id="validation-list"></ul>
     </div>
 </div>
+<script>
+    window.DEFAULT_MAP_BACKGROUND = "{{ url_for('static', filename='images/LoW_Map_Background.png') }}";
+</script>
 <script src="{{ url_for('static', filename='js/map-editor.js') }}"></script>
 {% endblock %}

@@ -5,7 +5,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const ctx = canvas.getContext("2d");
   const statusEl = document.getElementById("map-viewer-status");
 
-  const DEFAULT_BACKGROUND_PATH = "/static/images/LoW_Map_Background.png";
+  const DEFAULT_BACKGROUND_PATH = window.DEFAULT_MAP_BACKGROUND || "/static/images/LoW_Map_Background.png";
   const palette = ["#4dabf7", "#ffd166", "#ff6b6b", "#1dd3b0", "#c084fc", "#ff9f1c", "#8bd3dd", "#c1ff72"];
 
   const state = {

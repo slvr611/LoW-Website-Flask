@@ -37,7 +37,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const hint = document.getElementById("map-hint");
 
   const palette = ["#4dabf7", "#ffd166", "#ff6b6b", "#1dd3b0", "#c084fc", "#ff9f1c", "#8bd3dd", "#c1ff72"];
-  const DEFAULT_BACKGROUND_PATH = "/static/images/Low_Map_Background.png";
+  const DEFAULT_BACKGROUND_PATH = window.DEFAULT_MAP_BACKGROUND || "/static/images/LoW_Map_Background.png";
 
   const state = {
     mode: "vertex",
