@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, session, redirect, url_for, g, send_from_directory, after_this_request, request
+from flask import Blueprint, render_template, session, redirect, url_for, g, send_from_directory, after_this_request, request, jsonify
 from pymongo import ASCENDING
 from app_core import mongo
 import datetime
@@ -49,15 +49,6 @@ def cache_previous_url():
 @base_routes.route("/")
 def home():
     return render_template("index.html")
-
-@base_routes.route("/map")
-def map():
-    global_modifiers = mongo.db.global_modifiers.find_one({"name": "global_modifiers"})
-    if not global_modifiers:
-        global_modifiers = {"name": "global_modifiers"}
-        mongo.db.global_modifiers.insert_one(global_modifiers)
-    current_session = global_modifiers.get("session_counter", 1)
-    return render_template("map.html", current_session=current_session)
 
 @base_routes.route("/go_back")
 def go_back():

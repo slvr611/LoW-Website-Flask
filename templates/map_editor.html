@@ -1,0 +1,115 @@
+{% extends "layout.html" %}
+
+{% block title %}Map Editor{% endblock %}
+
+{% block content %}
+<div class="container map-builder">
+    <h1>Map Editor</h1>
+    <p class="map-description">
+        Define provinces using shared geometry. Vertices and edges are reusable; provinces reference edges only.
+        Adjacency is derived automatically from shared edges.
+    </p>
+
+    <div class="map-toolbar">
+        <div class="map-toolbar-group">
+            <label class="map-label" for="map-image-input">Background image</label>
+            <input type="file" id="map-image-input" accept="image/*">
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Mode</label>
+            <div class="mode-buttons">
+                <button class="map-btn mode-btn" data-mode="vertex" id="mode-vertex">Vertex</button>
+                <button class="map-btn mode-btn" data-mode="edge" id="mode-edge">Edge</button>
+                <button class="map-btn mode-btn" data-mode="province" id="mode-province">Province</button>
+            </div>
+            <p class="map-hint-text">Modes are exclusive. Vertex mode: create/move/merge. Edge mode: connect existing vertices, insert vertices on edges. Province mode: pick edges that form a closed loop.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">View</label>
+            <div class="button-row">
+                <button class="map-btn" id="zoom-in">Zoom in</button>
+                <button class="map-btn" id="zoom-out">Zoom out</button>
+                <button class="map-btn" id="reset-view">Reset view</button>
+            </div>
+            <p class="map-hint-text">Mouse wheel to zoom; right/middle drag or hold Space + drag to pan.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Snapping</label>
+            <div class="button-row">
+                <label>Snap px <input type="number" id="snap-distance" value="12" min="2" max="40"></label>
+            </div>
+            <p class="map-hint-text">Snaps vertices to nearby vertices or edges (inserts vertex). Prevents duplicates within tolerance.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Vertex actions</label>
+            <div class="button-row">
+                <button class="map-btn" id="delete-vertex">Delete selected vertex</button>
+            </div>
+            <p class="map-hint-text">Click to create/select. Drag to move. Snaps/merges automatically.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Edge actions</label>
+            <div class="button-row">
+                <button class="map-btn primary" id="start-edge">Start edge</button>
+                <button class="map-btn" id="finish-edge">Finish</button>
+                <button class="map-btn" id="cancel-edge">Cancel</button>
+                <button class="map-btn" id="delete-edge">Delete selected edge</button>
+            </div>
+            <p class="map-hint-text">Edge mode: click vertices to chain them. Shift+click an edge to insert a vertex. Zero-length or single-vertex edges are blocked.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Province actions</label>
+            <div class="button-row">
+                <input type="text" id="province-name" placeholder="Province name">
+                <button class="map-btn primary" id="start-province">Start province</button>
+                <button class="map-btn" id="finish-province">Finish</button>
+                <button class="map-btn" id="cancel-province">Cancel</button>
+                <button class="map-btn" id="delete-province">Delete selected province</button>
+                <button class="map-btn" id="rename-province">Rename selected province</button>
+            </div>
+            <p class="map-hint-text">Province mode: click edges to add/remove them from the draft loop. Finish requires a closed, non-self-intersecting loop.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Export</label>
+            <div class="button-row">
+                <button class="map-btn primary" id="export-json">Export JSON</button>
+                <button class="map-btn" id="save-map">Save to database</button>
+                <button class="map-btn" id="load-map">Load from database</button>
+            </div>
+            <p class="map-hint-text">Exports normalized vertices, edges, and provinces (edge IDs only). Adjacency is derived from shared edges. Save/Load uses the shared map_data record.</p>
+        </div>
+
+        <div class="map-toolbar-group">
+            <label class="map-label">Viewer</label>
+            <div class="button-row">
+                <a class="map-btn" href="{{ url_for('map_routes.map_viewer') }}">Open map viewer</a>
+            </div>
+            <p class="map-hint-text">Renders the default background with the saved geometry overlaid.</p>
+        </div>
+    </div>
+
+    <div class="map-canvas-wrapper">
+        <canvas id="map-canvas"></canvas>
+        <div class="map-overlay-status" id="overlay-status">Mode: vertex</div>
+        <div class="map-hint" id="map-hint">Upload an image to start.</div>
+    </div>
+
+    <div class="map-output">
+        <label for="export-output" class="map-label">Exported JSON</label>
+        <textarea id="export-output" readonly placeholder="Click Export JSON to generate geometry data"></textarea>
+    </div>
+
+    <div class="validation-panel">
+        <div class="map-label">Validation</div>
+        <ul id="validation-list"></ul>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/map-editor.js') }}"></script>
+{% endblock %}

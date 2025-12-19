@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+
+{% block title %}Map Viewer{% endblock %}
+
+{% block content %}
+<div class="container map-builder">
+    <h1>Map Viewer</h1>
+    <p class="map-description">Shows the saved map overlay on the default background image. Geometry is read-only.</p>
+
+    <div class="map-canvas-wrapper">
+        <canvas id="map-viewer-canvas"></canvas>
+        <div class="map-overlay-status" id="map-viewer-status">Loading map…</div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/map-viewer.js') }}"></script>
+{% endblock %}

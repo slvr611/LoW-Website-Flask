@@ -62,9 +62,7 @@ def save_user_to_db(user):
             "id": str(user.id),
             "name": user.name,
             "avatar_url": user.avatar_url,
-            "is_admin": False,
-            "is_rp_mod": False,
-            "is_website_helper": False
+            "is_admin": False
         })
         print(f"Player {user.name} added to database.")
     else:

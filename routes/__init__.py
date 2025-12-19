@@ -3,10 +3,12 @@ from app_core import app, mongo, discord
 
 from .base_routes import base_routes
 from .auth_routes import auth_routes
+from .map_routes import map_routes
 
 def register_routes(app, mongo, discord):
     app.register_blueprint(base_routes)
     app.register_blueprint(auth_routes)
+    app.register_blueprint(map_routes)
 
 @app.context_processor
 def inject_permission_data():
