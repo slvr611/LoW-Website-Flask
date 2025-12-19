@@ -37,7 +37,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const hint = document.getElementById("map-hint");
 
   const palette = ["#4dabf7", "#ffd166", "#ff6b6b", "#1dd3b0", "#c084fc", "#ff9f1c", "#8bd3dd", "#c1ff72"];
-  const DEFAULT_BACKGROUND_PATH = window.DEFAULT_MAP_BACKGROUND || "/static/images/LoW_Map_Background.png";
+  const DEFAULT_BACKGROUND_PATH = window.DEFAULT_MAP_BACKGROUND || "/static/images/Map_Background.png";
 
   const state = {
     mode: "vertex",
@@ -243,6 +243,137 @@ document.addEventListener("DOMContentLoaded", () => {
     state.vertices.delete(sourceId);
   }
 
+  function distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function segmentIntersection(a, b, c, d, eps = 1e-6) {
+    const denom = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+    if (Math.abs(denom) < eps) return null; // Parallel or nearly so.
+    const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denom;
+    const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denom;
+    if (t < -eps || t > 1 + eps || u < -eps || u > 1 + eps) return null;
+    return {
+      point: { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) },
+      tOnAB: t,
+      tOnCD: u,
+    };
+  }
+
+  function ensureVertexAtPoint(pt) {
+    const TOL = 1e-4;
+    for (const [id, v] of state.vertices.entries()) {
+      if (distance(pt, v) <= TOL) return id;
+    }
+    const id = newId("v");
+    state.vertices.set(id, { id, x: pt.x, y: pt.y });
+    return id;
+  }
+
+  function splitEdgeWithIntersections(edgeId, intersections) {
+    if (!intersections.length) return [edgeId];
+    const edge = state.edges.get(edgeId);
+    if (!edge) return [edgeId];
+
+    const insertedSet = new Set(intersections.map((i) => i.vertexId));
+    const expanded = [];
+    for (let i = 0; i < edge.vertexIds.length - 1; i += 1) {
+      expanded.push(edge.vertexIds[i]);
+      const hits = intersections.filter((h) => h.segmentIndex === i).sort((a, b) => a.t - b.t);
+      hits.forEach((h) => expanded.push(h.vertexId));
+    }
+    expanded.push(edge.vertexIds[edge.vertexIds.length - 1]);
+
+    const newEdgeIds = [];
+    let buffer = [expanded[0]];
+    for (let i = 1; i < expanded.length; i += 1) {
+      buffer.push(expanded[i]);
+      const isSplitPoint = insertedSet.has(expanded[i]) || i === expanded.length - 1;
+      if (isSplitPoint && buffer.length >= 2) {
+        const newIdVal = newId("e");
+        state.edges.set(newIdVal, { id: newIdVal, vertexIds: buffer.slice() });
+        newEdgeIds.push(newIdVal);
+        buffer = [expanded[i]];
+      }
+    }
+
+    for (const province of state.provinces.values()) {
+      let changed = false;
+      const updated = [];
+      province.edgeIds.forEach((eid) => {
+        if (eid === edgeId) {
+          updated.push(...newEdgeIds);
+          changed = true;
+        } else {
+          updated.push(eid);
+        }
+      });
+      if (changed) province.edgeIds = updated;
+    }
+
+    state.edges.delete(edgeId);
+    return newEdgeIds;
+  }
+
+  function applyIntersectionsToNewEdge(draftVertexIds, intersectionsPerSegment) {
+    const result = [];
+    for (let i = 0; i < draftVertexIds.length - 1; i += 1) {
+      result.push(draftVertexIds[i]);
+      const hits = (intersectionsPerSegment[i] || []).sort((a, b) => a.t - b.t);
+      hits.forEach((h) => result.push(h.vertexId));
+    }
+    result.push(draftVertexIds[draftVertexIds.length - 1]);
+    return result;
+  }
+
+  function computeIntersectionsForDraft(draftVertexIds) {
+    const intersectionsByEdge = new Map();
+    const intersectionsByDraftSegment = {};
+    if (draftVertexIds.length < 2) return { intersectionsByEdge, intersectionsByDraftSegment };
+
+    const edgeEntries = Array.from(state.edges.entries());
+    for (let i = 0; i < draftVertexIds.length - 1; i += 1) {
+      const aStart = state.vertices.get(draftVertexIds[i]);
+      const aEnd = state.vertices.get(draftVertexIds[i + 1]);
+      if (!aStart || !aEnd) continue;
+
+      for (const [edgeId, edge] of edgeEntries) {
+        for (let j = 0; j < edge.vertexIds.length - 1; j += 1) {
+          const bStart = state.vertices.get(edge.vertexIds[j]);
+          const bEnd = state.vertices.get(edge.vertexIds[j + 1]);
+          if (!bStart || !bEnd) continue;
+
+          const hit = segmentIntersection(aStart, aEnd, bStart, bEnd);
+          if (!hit) continue;
+
+          const snapVertexId = (pt) => {
+            const eps = 1e-5;
+            const endpoints = [
+              { id: draftVertexIds[i], pt: aStart },
+              { id: draftVertexIds[i + 1], pt: aEnd },
+              { id: edge.vertexIds[j], pt: bStart },
+              { id: edge.vertexIds[j + 1], pt: bEnd },
+            ];
+            for (const end of endpoints) {
+              if (distance(end.pt, pt) <= eps) return end.id;
+            }
+            return null;
+          };
+
+          const snappedId = snapVertexId(hit.point);
+          const vid = snappedId || ensureVertexAtPoint(hit.point);
+
+          if (!intersectionsByEdge.has(edgeId)) intersectionsByEdge.set(edgeId, []);
+          intersectionsByEdge.get(edgeId).push({ segmentIndex: j, t: hit.tOnCD, vertexId: vid });
+
+          if (!intersectionsByDraftSegment[i]) intersectionsByDraftSegment[i] = [];
+          intersectionsByDraftSegment[i].push({ t: hit.tOnAB, vertexId: vid });
+        }
+      }
+    }
+    return { intersectionsByEdge, intersectionsByDraftSegment };
+  }
+
   function startEdgeDraft() {
     state.drafts.edge = [];
     setStatus("Edge draft started. Click vertices to add.");
@@ -273,8 +404,16 @@ document.addEventListener("DOMContentLoaded", () => {
       setStatus("Edge cannot be zero-length.");
       return;
     }
+    const { intersectionsByEdge, intersectionsByDraftSegment } = computeIntersectionsForDraft(draft);
+    // Split any existing edges that were intersected.
+    for (const [edgeId, hits] of intersectionsByEdge.entries()) {
+      splitEdgeWithIntersections(edgeId, hits);
+    }
+
+    // Build the new edge path with intersection vertices inserted.
+    const adjustedDraft = applyIntersectionsToNewEdge(draft, intersectionsByDraftSegment);
     const id = newId("e");
-    state.edges.set(id, { id, vertexIds: draft.slice() });
+    state.edges.set(id, { id, vertexIds: adjustedDraft.slice() });
     state.selection = { vertexId: null, edgeId: id, provinceId: null };
     state.drafts.edge = [];
     setStatus(`Edge ${id} created.`);
