@@ -84,6 +84,143 @@ document.addEventListener("DOMContentLoaded", () => {
     return { x: cx, y: cy };
   }
 
+  function pointToPolygonDist(point, polygon) {
+    let inside = false;
+    let minDistSq = Infinity;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+      const a = polygon[i];
+      const b = polygon[j];
+      const ax = a.x;
+      const ay = a.y;
+      const bx = b.x;
+      const by = b.y;
+      const intersects = ay > point.y !== by > point.y && point.x < ((bx - ax) * (point.y - ay)) / (by - ay) + ax;
+      if (intersects) inside = !inside;
+
+      const dx = bx - ax;
+      const dy = by - ay;
+      const t = clamp(((point.x - ax) * dx + (point.y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const projX = ax + t * dx;
+      const projY = ay + t * dy;
+      const distSq = (point.x - projX) * (point.x - projX) + (point.y - projY) * (point.y - projY);
+      if (distSq < minDistSq) minDistSq = distSq;
+    }
+    const dist = Math.sqrt(minDistSq);
+    return inside ? dist : -dist;
+  }
+
+  function polygonLabelPoint(points) {
+    if (!points.length) return { x: 0, y: 0 };
+    let minX = points[0].x;
+    let minY = points[0].y;
+    let maxX = points[0].x;
+    let maxY = points[0].y;
+    for (let i = 1; i < points.length; i += 1) {
+      const p = points[i];
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+    const width = maxX - minX;
+    const height = maxY - minY;
+    if (width === 0 && height === 0) return { x: minX, y: minY };
+
+    const precision = Math.max(1e-4, Math.min(width, height) / 200);
+    const cellSize = Math.min(width, height);
+    if (cellSize === 0) return polygonCentroid(points);
+    let h = cellSize / 2;
+
+    const cellQueue = [];
+    const pushCell = (cell) => {
+      cellQueue.push(cell);
+      let idx = cellQueue.length - 1;
+      while (idx > 0) {
+        const parent = Math.floor((idx - 1) / 2);
+        if (cellQueue[parent].max >= cellQueue[idx].max) break;
+        [cellQueue[parent], cellQueue[idx]] = [cellQueue[idx], cellQueue[parent]];
+        idx = parent;
+      }
+    };
+    const popCell = () => {
+      if (!cellQueue.length) return null;
+      const top = cellQueue[0];
+      const last = cellQueue.pop();
+      if (cellQueue.length) {
+        cellQueue[0] = last;
+        let idx = 0;
+        while (true) {
+          const left = idx * 2 + 1;
+          const right = idx * 2 + 2;
+          let largest = idx;
+          if (left < cellQueue.length && cellQueue[left].max > cellQueue[largest].max) largest = left;
+          if (right < cellQueue.length && cellQueue[right].max > cellQueue[largest].max) largest = right;
+          if (largest === idx) break;
+          [cellQueue[idx], cellQueue[largest]] = [cellQueue[largest], cellQueue[idx]];
+          idx = largest;
+        }
+      }
+      return top;
+    };
+
+    const makeCell = (x, y, half) => {
+      const center = { x: x + half, y: y + half };
+      const d = pointToPolygonDist(center, points);
+      return { x: center.x, y: center.y, h: half, d, max: d + half * Math.SQRT2 };
+    };
+    const makeCellAt = (x, y, half) => {
+      const d = pointToPolygonDist({ x, y }, points);
+      return { x, y, h: half, d, max: d + half * Math.SQRT2 };
+    };
+
+    for (let x = minX; x < maxX; x += cellSize) {
+      for (let y = minY; y < maxY; y += cellSize) {
+        pushCell(makeCell(x, y, h));
+      }
+    }
+
+    const centroid = polygonCentroid(points);
+    let bestCell = makeCellAt(centroid.x, centroid.y, 0);
+    const bboxCell = makeCellAt(minX + width / 2, minY + height / 2, 0);
+    if (bboxCell.d > bestCell.d) bestCell = bboxCell;
+    if (bestCell.d < 0) {
+      const fallback = points[0];
+      bestCell = makeCellAt(fallback.x, fallback.y, 0);
+    }
+
+    while (cellQueue.length) {
+      const cell = popCell();
+      if (!cell) break;
+      if (cell.d > bestCell.d) bestCell = cell;
+      if (cell.max - bestCell.d <= precision) continue;
+      h = cell.h / 2;
+      pushCell(makeCell(cell.x - h, cell.y - h, h));
+      pushCell(makeCell(cell.x + h, cell.y - h, h));
+      pushCell(makeCell(cell.x - h, cell.y + h, h));
+      pushCell(makeCell(cell.x + h, cell.y + h, h));
+    }
+
+    return { x: bestCell.x, y: bestCell.y };
+  }
+
+  function polygonScreenBounds(points) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    points.forEach((p) => {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    });
+    return { minX, minY, maxX, maxY };
+  }
+
+  function clamp(val, min, max) {
+    return Math.min(Math.max(val, min), max);
+  }
+
   function buildProvinceLoop(edgeIds) {
     const edges = edgeIds
       .map((id) => state.edges.get(id))
@@ -164,22 +301,39 @@ document.addEventListener("DOMContentLoaded", () => {
       const color = state.colors.get(province.id) || "rgba(255,255,255,0.2)";
       ctx.fillStyle = color;
       ctx.strokeStyle = "#000";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.25;
       ctx.fill();
       ctx.stroke();
 
-      const centroid = polygonCentroid(loop.points);
-      const c = worldToScreen(centroid);
+      const labelPoint = polygonLabelPoint(loop.points);
+      const c = worldToScreen(labelPoint);
+      const bounds = polygonScreenBounds(pts);
+      const label = province.name || province.id;
+      const maxWidth = bounds.maxX - bounds.minX;
+      const maxHeight = bounds.maxY - bounds.minY;
+      const inset = Math.max(0, pointToPolygonDist(c, pts));
+      const safeWidth = inset ? Math.min(maxWidth * 0.9, inset * 2 * 0.9) : maxWidth * 0.9;
+      const safeHeight = inset ? Math.min(maxHeight * 0.6, inset * 1.6) : maxHeight * 0.6;
+      let fontSize = clamp(safeHeight || 0, 8, 24);
       ctx.fillStyle = "#000";
-      ctx.font = "16px Arial";
+      ctx.font = `${fontSize}px Arial`;
+      ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(province.name || province.id, c.x + 6, c.y);
+      if (fontSize > 8 && safeWidth > 0) {
+        const measured = ctx.measureText(label).width;
+        if (measured > 0) {
+          fontSize = clamp(fontSize * safeWidth / measured, 8, fontSize);
+          fontSize = Math.min(fontSize, safeHeight * 1.1);
+          ctx.font = `${fontSize}px Arial`;
+        }
+      }
+      ctx.fillText(label, c.x, c.y);
     }
   }
 
   function drawEdges() {
     ctx.strokeStyle = "#000";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.25;
     for (const edge of state.edges.values()) {
       const verts = edge.vertexIds.map((id) => state.vertices.get(id)).filter(Boolean);
       if (verts.length < 2) continue;
