@@ -1144,7 +1144,7 @@ def assign_province_temperatures():
         if avg_y is None:
             continue
         avg_y = clamp(avg_y, 0, 1)
-        base_temp = 10 + (75 - 10) * avg_y
+        base_temp = 10 + (60 - 10) * avg_y
         base_temp = int(round(base_temp))
         mongo.db.province_details.update_one(
             {"id": pid},
