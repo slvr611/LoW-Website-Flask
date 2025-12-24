@@ -1,0 +1,175 @@
+{% extends "layout.html" %}
+
+{% block title %}Edit Province: {{ province_name }}{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Edit {{ province_name }}</h1>
+        <p class="province-house">Province ID: <span>{{ province_id }}</span></p>
+    </header>
+
+    <form method="post" class="province-form">
+        <section class="province-edit-grid">
+            <div class="province-card">
+                <h2>Identity</h2>
+                <div class="province-form-row">
+                    <label for="province-name">Name</label>
+                    <input id="province-name" name="name" value="{{ province_name }}" required>
+                </div>
+                <div class="province-form-row">
+                    <label for="province-house">House</label>
+                    <select id="province-house" name="house">
+                        <option value="Unassigned" {% if house == "Unassigned" %}selected{% endif %}>Unassigned</option>
+                        {% for item in houses %}
+                        <option value="{{ item }}" {% if item == house %}selected{% endif %}>{{ item }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="province-card">
+                <h2>Terrain</h2>
+                <div class="province-form-row">
+                    <label for="province-is-sea">Sea province</label>
+                    <input id="province-is-sea" name="is_sea" type="checkbox" {% if is_sea %}checked{% endif %}>
+                </div>
+                <div class="province-form-row">
+                    <label for="province-base-temperature">Base temperature (0-100)</label>
+                    <input id="province-base-temperature" name="base_temperature" type="number" min="0" max="100" step="1" value="{{ base_temperature }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-vegetation">Vegetation (0-100)</label>
+                    <input id="province-vegetation" name="vegetation" type="number" min="0" max="100" step="1" value="{{ vegetation }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-rockiness">Rockiness (0-100)</label>
+                    <input id="province-rockiness" name="rockiness" type="number" min="0" max="100" step="1" value="{{ rockiness }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-base-food-richness">Base food richness</label>
+                    <input id="province-base-food-richness" name="base_food_richness" type="number" step="any" value="{{ base_food_richness }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-base-mounts-richness">Base mounts richness</label>
+                    <input id="province-base-mounts-richness" name="base_mounts_richness" type="number" step="any" value="{{ base_mounts_richness }}">
+                </div>
+            </div>
+
+            <div class="province-card">
+                <h2>Political & Civic</h2>
+                <div class="province-form-row">
+                    <label for="province-political-control">Political control</label>
+                    <input id="province-political-control" name="political_control" value="{{ political_control }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-tax-rate">Tax rate</label>
+                    <input id="province-tax-rate" name="tax_rate" value="{{ tax_rate }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-population">Population</label>
+                    <input id="province-population" name="population" type="number" step="any" value="{{ population }}">
+                </div>
+                <div class="province-form-row">
+                    <label for="province-prosperity">Prosperity</label>
+                    <input id="province-prosperity" name="prosperity" type="number" step="any" value="{{ prosperity }}">
+                </div>
+            </div>
+        </section>
+
+        <div class="province-card span-all">
+            <h2>Resources</h2>
+            <p class="form-hint">Add new resources by filling in an empty row.</p>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Resource</th>
+                        <th>Richness</th>
+                        <th>Production</th>
+                        <th>Consumption</th>
+                        <th>Local<br>net</th>
+                        <th>Trade</th>
+                        <th>Total<br>net</th>
+                        <th>Stockpiles</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resources %}
+                    <tr>
+                        <td><input name="resource_name" value="{{ item.name }}"></td>
+                        <td><input name="richness" type="number" step="any" value="{{ item.richness }}"></td>
+                        <td>{{ item.production }}</td>
+                        <td>{{ item.consumption }}</td>
+                        <td>{{ item.local_net_production }}</td>
+                        <td>{{ item.trade }}</td>
+                        <td class="{{ item.net_class }}">{{ item.total_net_production }}</td>
+                        <td><input name="stockpiles" type="number" step="any" value="{{ item.stockpiles }}"></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="province-card span-all">
+            <h2>Buildings</h2>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Building</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in building_rows %}
+                    <tr>
+                        <td>
+                            <select name="building_name">
+                                <option value=""></option>
+                                {% for option in building_options %}
+                                <option value="{{ option }}" {% if option == row.name %}selected{% endif %}>{{ option }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            <select name="building_status">
+                                <option value="construction" {% if row.status == "construction" %}selected{% endif %}>Under construction</option>
+                                <option value="upgrading" {% if row.status == "upgrading" %}selected{% endif %}>Upgrading</option>
+                                <option value="finished" {% if row.status == "finished" %}selected{% endif %}>Finished</option>
+                            </select>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <section class="province-edit-grid">
+            <div class="province-card">
+                <h2>Military Units</h2>
+                <textarea name="units" rows="8">{{ units }}</textarea>
+            </div>
+        </section>
+
+        <div class="form-actions">
+            <button class="map-btn primary" type="submit">Save Province</button>
+            <a class="map-btn" href="{{ url_for('map_routes.province_detail', province_id=province_id) }}">Cancel</a>
+        </div>
+    </form>
+</section>
+
+<script>
+  (function () {
+    const seaToggle = document.getElementById("province-is-sea");
+    const vegetation = document.getElementById("province-vegetation");
+    const rockiness = document.getElementById("province-rockiness");
+    if (!seaToggle || !vegetation || !rockiness) return;
+    const update = () => {
+      const disabled = seaToggle.checked;
+      vegetation.disabled = disabled;
+      rockiness.disabled = disabled;
+    };
+    seaToggle.addEventListener("change", update);
+    update();
+  })();
+</script>
+{% endblock %}

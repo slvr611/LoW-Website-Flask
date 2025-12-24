@@ -1,0 +1,9 @@
+{
+  "temperature_points": {
+    "0": { "Food": 0, "Mounts": 0.5 },
+    "25": { "Food": 0.75, "Mounts": 0.75 },
+    "50": { "Food": 1, "Mounts": 1 },
+    "75": { "Food": 1.25, "Mounts": 1 },
+    "100": { "Food": 0, "Mounts": 0.25 }
+  }
+}

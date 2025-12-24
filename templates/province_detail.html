@@ -1,0 +1,178 @@
+{% extends "layout.html" %}
+
+{% block title %}Province: {{ province_name }}{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>{{ province_name }}</h1>
+        <div class="province-header-meta">
+            <p class="province-house">House: <span>{{ house }}</span></p>
+            {% if g.user and g.user.is_admin %}
+            <a class="map-btn" href="{{ url_for('map_routes.province_edit', province_id=province_id) }}">Edit Province</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <section class="province-top-row">
+        <div class="province-map-card">
+            <div class="province-map-header">
+                <h2>Map Snippet</h2>
+                <p>Focused on this province</p>
+            </div>
+            <canvas
+                id="province-map-snippet"
+                class="province-map-snippet"
+                width="220"
+                height="220"
+                data-province-id="{{ province_id }}"
+            ></canvas>
+        </div>
+        <div class="province-card">
+            <h2>Terrain</h2>
+            <table class="province-table">
+                <tbody>
+                    <tr><th>Terrain</th><td>{{ terrain }}</td></tr>
+                    <tr><th>Sea province</th><td>{% if is_sea %}Yes{% else %}No{% endif %}</td></tr>
+                    <tr><th>Base temperature</th><td>{{ base_temperature }}</td></tr>
+                    <tr><th>Temperature</th><td>{{ temperature }}</td></tr>
+                    <tr><th>Vegetation</th><td>{{ vegetation }}</td></tr>
+                    <tr><th>Rockiness</th><td>{{ rockiness }}</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="province-card">
+            <h2>Political & Civic</h2>
+            <table class="province-table">
+                <tbody>
+                    <tr><th>Political control</th><td>{{ political_control }}</td></tr>
+                    <tr><th>Stability</th><td>{{ stability }}</td></tr>
+                    <tr><th>Tax rate</th><td>{{ tax_rate }}</td></tr>
+                    <tr>
+                        <th>Population</th>
+                        <td>
+                            <div class="meter">
+                                <div class="meter-track">
+                                    {% for segment in population_bar.segments %}
+                                    <span class="meter-segment {{ segment.class }}" style="width: {{ segment.width }}%;"></span>
+                                    {% endfor %}
+                                    <span class="meter-label">{{ population_bar.label }}</span>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr><th>Distance to capital</th><td>{% if distance_to_capital is not none %}{{ distance_to_capital }}{% else %}N/A{% endif %}</td></tr>
+                    <tr><th>Prosperity</th><td>{{ prosperity }}</td></tr>
+                    <tr><th>Prosperity gain / tick</th><td>{{ prosperity_gain_per_tick }}</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="province-grid">
+        <div class="province-card span-all">
+            <h2>Resources</h2>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Resource</th>
+                        <th>Richness</th>
+                        <th>Production</th>
+                        <th>Consumption</th>
+                        <th>Local<br>net</th>
+                        <th>Trade</th>
+                        <th>Total<br>net</th>
+                        <th>Stockpiles</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resources %}
+                    <tr>
+                        <td>{{ item.name }}</td>
+                        <td>
+                            {% if item.name == "Food" %}
+                                {{ base_food_richness }} ({{ calculated_food_richness }})
+                            {% elif item.name == "Mounts" %}
+                                {{ base_mounts_richness }} ({{ calculated_mounts_richness }})
+                            {% else %}
+                                {{ item.richness }}
+                            {% endif %}
+                        </td>
+                        <td>{{ item.production }}</td>
+                        <td>{{ item.consumption }}</td>
+                        <td>{{ item.local_net_production }}</td>
+                        <td>{{ item.trade }}</td>
+                        <td class="{{ item.net_class }}">{{ item.total_net_production }}</td>
+                        <td>{{ item.stockpiles }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="province-card">
+            <h2>Buildings</h2>
+            <div class="meter-block">
+                <p class="meter-title">Workforce</p>
+                <div class="meter">
+                    <div class="meter-track">
+                        {% for segment in workforce_bar.segments %}
+                        <span class="meter-segment {{ segment.class }}" style="width: {{ segment.width }}%;"></span>
+                        {% endfor %}
+                        <span class="meter-label">{{ workforce_bar.label }}</span>
+                    </div>
+                </div>
+            </div>
+            {% if building_benefits or building_upkeep or building_costs %}
+            <div class="province-building-summary">
+                {% if building_benefits %}
+                <p><strong>Benefits:</strong>
+                    {% for key, value in building_benefits.items() %}
+                        {{ key }} {{ value }}{% if not loop.last %}, {% endif %}
+                    {% endfor %}
+                </p>
+                {% endif %}
+                {% if building_upkeep %}
+                <p><strong>Upkeep:</strong>
+                    {% for key, value in building_upkeep.items() %}
+                        {{ key }} {{ value }}{% if not loop.last %}, {% endif %}
+                    {% endfor %}
+                </p>
+                {% endif %}
+                {% if building_costs %}
+                <p><strong>Construction cost:</strong>
+                    {% for key, value in building_costs.items() %}
+                        {{ key }} {{ value }}{% if not loop.last %}, {% endif %}
+                    {% endfor %}
+                </p>
+                {% endif %}
+            </div>
+            {% endif %}
+            {% if buildings %}
+            <ul class="province-list">
+                {% for building in buildings %}
+                <li>{{ building.name }} ({{ building.status }})</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="empty-state">No buildings listed.</p>
+            {% endif %}
+        </div>
+
+        <div class="province-card">
+            <h2>Military Units</h2>
+            {% if units %}
+            <ul class="province-list">
+                {% for unit in units %}
+                <li>{{ unit }}</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="empty-state">No units stationed.</p>
+            {% endif %}
+        </div>
+    </section>
+</section>
+
+<script src="{{ url_for('static', filename='js/province-detail.js') }}"></script>
+{% endblock %}

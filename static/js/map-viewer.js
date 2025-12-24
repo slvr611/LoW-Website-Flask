@@ -14,7 +14,18 @@ document.addEventListener("DOMContentLoaded", () => {
     edges: new Map(),
     provinces: new Map(),
     colors: new Map(),
+    details: new Map(),
+    view: { scale: 1, offset: { x: 0, y: 0 } },
+    pan: { active: false, last: { x: 0, y: 0 }, spaceHeld: false },
   };
+
+  const tooltip = document.createElement("div");
+  tooltip.className = "context-tooltip-popup";
+  tooltip.style.display = "none";
+  document.body.appendChild(tooltip);
+
+  let hoverTimer = null;
+  let hoverProvinceId = null;
 
   function setStatus(text) {
     statusEl.textContent = text;
@@ -58,8 +69,16 @@ document.addEventListener("DOMContentLoaded", () => {
   function worldToScreen(pt) {
     const rect = computeImageRect();
     return {
-      x: rect.offsetX + pt.x * rect.width,
-      y: rect.offsetY + pt.y * rect.height,
+      x: rect.offsetX + state.view.offset.x + pt.x * rect.width * state.view.scale,
+      y: rect.offsetY + state.view.offset.y + pt.y * rect.height * state.view.scale,
+    };
+  }
+
+  function screenToWorld(px) {
+    const rect = computeImageRect();
+    return {
+      x: (px.x - rect.offsetX - state.view.offset.x) / (rect.width * state.view.scale),
+      y: (px.y - rect.offsetY - state.view.offset.y) / (rect.height * state.view.scale),
     };
   }
 
@@ -82,6 +101,46 @@ document.addEventListener("DOMContentLoaded", () => {
     cx /= 6 * area;
     cy /= 6 * area;
     return { x: cx, y: cy };
+  }
+
+  function pointInPolygon(point, verts) {
+    let inside = false;
+    for (let i = 0, j = verts.length - 1; i < verts.length; j = i, i += 1) {
+      const xi = verts[i].x;
+      const yi = verts[i].y;
+      const xj = verts[j].x;
+      const yj = verts[j].y;
+      const intersect = yi > point.y !== yj > point.y && point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function polygonArea(points) {
+    let area = 0;
+    const n = points.length;
+    for (let i = 0; i < n; i += 1) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % n];
+      area += p1.x * p2.y - p2.x * p1.y;
+    }
+    return area * 0.5;
+  }
+
+  function findProvinceAt(worldPoint) {
+    let best = null;
+    let bestArea = Infinity;
+    for (const province of state.provinces.values()) {
+      const loop = buildProvinceLoop(province.edgeIds);
+      if (!loop.points.length || !loop.closed) continue;
+      if (!pointInPolygon(worldPoint, loop.points)) continue;
+      const area = Math.abs(polygonArea(loop.points));
+      if (area > 0 && area < bestArea) {
+        best = province;
+        bestArea = area;
+      }
+    }
+    return best;
   }
 
   function pointToPolygonDist(point, polygon) {
@@ -284,7 +343,13 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (!state.image.loaded) return;
     const rect = computeImageRect();
-    ctx.drawImage(state.image.object, rect.offsetX, rect.offsetY, rect.width, rect.height);
+    ctx.drawImage(
+      state.image.object,
+      rect.offsetX + state.view.offset.x,
+      rect.offsetY + state.view.offset.y,
+      rect.width * state.view.scale,
+      rect.height * state.view.scale
+    );
   }
 
   function drawProvinces() {
@@ -298,7 +363,7 @@ document.addEventListener("DOMContentLoaded", () => {
         else ctx.lineTo(p.x, p.y);
       });
       ctx.closePath();
-      const color = state.colors.get(province.id) || "rgba(255,255,255,0.2)";
+      const color = state.colors.get(province.id) || "rgba(220,220,220,0.25)";
       ctx.fillStyle = color;
       ctx.strokeStyle = "#000";
       ctx.lineWidth = 1.25;
@@ -354,14 +419,132 @@ document.addEventListener("DOMContentLoaded", () => {
     drawEdges();
   }
 
+  function zoomAt(focusPx, factor) {
+    const rect = computeImageRect();
+    const preWorld = screenToWorld(focusPx);
+    const newScale = clamp(state.view.scale * factor, 0.4, 6);
+    state.view.scale = newScale;
+    state.view.offset.x = focusPx.x - rect.offsetX - preWorld.x * rect.width * state.view.scale;
+    state.view.offset.y = focusPx.y - rect.offsetY - preWorld.y * rect.height * state.view.scale;
+    draw();
+  }
+
+  function panBy(dx, dy) {
+    state.view.offset.x += dx;
+    state.view.offset.y += dy;
+    draw();
+  }
+
+  function handleProvinceHover(evt) {
+    if (state.pan.active) return;
+    const rect = canvas.getBoundingClientRect();
+    const pos = { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    const world = screenToWorld(pos);
+    const province = findProvinceAt(world);
+    canvas.style.cursor = province ? "pointer" : "default";
+
+    const nextId = province ? province.id : null;
+    if (nextId !== hoverProvinceId) {
+      hoverProvinceId = nextId;
+      if (hoverTimer) {
+        clearTimeout(hoverTimer);
+        hoverTimer = null;
+      }
+      tooltip.style.display = "none";
+      if (nextId) {
+        const details = state.details.get(nextId);
+        const terrain = details?.terrain ? ` (${details.terrain})` : "";
+        const crest = details?.house_crest_url;
+        const temperature = details?.temperature ?? "N/A";
+        const isSea = details?.is_sea === true;
+        const vegetation = details?.vegetation ?? "N/A";
+        const rockiness = details?.rockiness ?? "N/A";
+        const richness = details?.richness || {};
+        const label = `${province.name || province.id}${terrain}`;
+        hoverTimer = setTimeout(() => {
+          const wrapper = document.createElement("div");
+          wrapper.className = "map-tooltip";
+          if (crest) {
+            const img = document.createElement("img");
+            img.src = crest;
+            img.alt = "";
+            wrapper.appendChild(img);
+          }
+          const text = document.createElement("div");
+          text.className = "map-tooltip-text";
+          const nameLine = document.createElement("div");
+          nameLine.textContent = label;
+          const statLine = document.createElement("div");
+          statLine.textContent = isSea
+            ? `Temp ${temperature} · Sea`
+            : `Temp ${temperature} · Veg ${vegetation} · Rock ${rockiness}`;
+          const richnessLine = document.createElement("div");
+          richnessLine.textContent =
+            `Rich: F ${richness["Food"] ?? "?"} · W ${richness["Wood"] ?? "?"} · ` +
+            `S ${richness["Stone"] ?? "?"} · M ${richness["Mounts"] ?? "?"} · ` +
+            `MO ${richness["Metal Ore"] ?? "?"} · PO ${richness["Precious Ore"] ?? "?"} · ` +
+            `L ${richness["Luxuries"] ?? "?"}`;
+          text.appendChild(nameLine);
+          text.appendChild(statLine);
+          text.appendChild(richnessLine);
+          wrapper.appendChild(text);
+          tooltip.replaceChildren(wrapper);
+          tooltip.style.display = "block";
+          const rect = canvas.getBoundingClientRect();
+          const relX = evt.clientX - rect.left;
+          const relY = evt.clientY - rect.top;
+          tooltip.style.left = `${rect.left + window.scrollX + relX + 12}px`;
+          tooltip.style.top = `${rect.top + window.scrollY + relY + 12}px`;
+          hoverTimer = null;
+        }, 400);
+      }
+    } else if (tooltip.style.display === "block") {
+      const rect = canvas.getBoundingClientRect();
+      const relX = evt.clientX - rect.left;
+      const relY = evt.clientY - rect.top;
+      tooltip.style.left = `${rect.left + window.scrollX + relX + 12}px`;
+      tooltip.style.top = `${rect.top + window.scrollY + relY + 12}px`;
+    }
+  }
+
+  function handleProvinceClick(evt) {
+    if (state.pan.active) return;
+    const rect = canvas.getBoundingClientRect();
+    const pos = { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    const world = screenToWorld(pos);
+    const province = findProvinceAt(world);
+    if (province) {
+      window.location.href = `/province/${province.id}`;
+    }
+  }
+
+  function toRgba(hex, alpha) {
+    if (!hex || typeof hex !== "string") return null;
+    const normalized = hex.replace("#", "");
+    if (normalized.length !== 6) return null;
+    const r = parseInt(normalized.slice(0, 2), 16);
+    const g = parseInt(normalized.slice(2, 4), 16);
+    const b = parseInt(normalized.slice(4, 6), 16);
+    if ([r, g, b].some(Number.isNaN)) return null;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
   function assignProvinceColors() {
     const colorFor = (id) => {
+      const details = state.details.get(id);
+      const houseColor = details?.house_color;
+      const houseName = details?.house;
+      if (!houseName || houseName === "Unassigned") {
+        return "rgba(220,220,220,0.25)";
+      }
+      const rgba = toRgba(houseColor, 0.3);
+      if (rgba) return rgba;
       let hash = 0;
       for (let i = 0; i < id.length; i += 1) {
         hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
       }
       const base = palette[hash % palette.length];
-      return base + "44"; // add alpha
+      return base + "44";
     };
     state.colors.clear();
     for (const province of state.provinces.values()) {
@@ -403,10 +586,27 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadMapData() {
     setStatus("Loading map data…");
     try {
-      const res = await fetch("/api/map-data");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const [mapRes, detailsRes] = await Promise.all([fetch("/api/map-data"), fetch("/api/province-details")]);
+      if (!mapRes.ok) throw new Error(`HTTP ${mapRes.status}`);
+      const data = await mapRes.json();
       applyLoadedData(data);
+      if (detailsRes.ok) {
+        const detailsData = await detailsRes.json();
+        state.details = new Map();
+        (detailsData.items || []).forEach((item) => {
+          if (item && item.id) {
+            state.details.set(item.id, item);
+          }
+        });
+        for (const [pid, province] of state.provinces.entries()) {
+          const details = state.details.get(pid);
+          if (details?.name) {
+            province.name = details.name;
+          }
+        }
+      }
+      assignProvinceColors();
+      draw();
       const total = state.vertices.size + state.edges.size + state.provinces.size;
       setStatus(total ? "Map loaded." : "No geometry found.");
     } catch (err) {
@@ -432,6 +632,54 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   window.addEventListener("resize", draw);
+  canvas.addEventListener("mousemove", handleProvinceHover);
+  canvas.addEventListener("click", handleProvinceClick);
+  canvas.addEventListener("contextmenu", (evt) => {
+    evt.preventDefault();
+  });
+  canvas.addEventListener("mousedown", (evt) => {
+    if (evt.button === 1 || evt.button === 2 || state.pan.spaceHeld) {
+      state.pan.active = true;
+      state.pan.last = { x: evt.clientX, y: evt.clientY };
+      if (hoverTimer) {
+        clearTimeout(hoverTimer);
+        hoverTimer = null;
+      }
+      tooltip.style.display = "none";
+    }
+  });
+  canvas.addEventListener("mousemove", (evt) => {
+    if (!state.pan.active) return;
+    const dx = evt.clientX - state.pan.last.x;
+    const dy = evt.clientY - state.pan.last.y;
+    state.pan.last = { x: evt.clientX, y: evt.clientY };
+    panBy(dx, dy);
+  });
+  canvas.addEventListener("mouseup", () => {
+    state.pan.active = false;
+  });
+  canvas.addEventListener("wheel", (evt) => {
+    evt.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const pos = { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    const factor = evt.deltaY < 0 ? 1.1 : 0.9;
+    zoomAt(pos, factor);
+  });
+  document.addEventListener("keydown", (evt) => {
+    if (evt.code === "Space") state.pan.spaceHeld = true;
+  });
+  document.addEventListener("keyup", (evt) => {
+    if (evt.code === "Space") state.pan.spaceHeld = false;
+  });
+  canvas.addEventListener("mouseleave", () => {
+    state.pan.active = false;
+    if (hoverTimer) {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+    hoverProvinceId = null;
+    tooltip.style.display = "none";
+  });
 
   loadBackground(DEFAULT_BACKGROUND_PATH).then(loadMapData);
 });

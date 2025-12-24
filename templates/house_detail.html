@@ -1,0 +1,69 @@
+{% extends "layout.html" %}
+
+{% block title %}House: {{ house.name }}{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>{{ house.name }}</h1>
+        {% if house.description %}
+        <p class="province-house">{{ house.description }}</p>
+        {% endif %}
+        <div class="province-header-meta">
+            {% if house.color %}
+            <span class="house-color-chip" style="background-color: {{ house.color }};"></span>
+            <span class="empty-state">House color</span>
+            {% endif %}
+            {% if g.user and g.user.is_admin %}
+            <a class="map-btn" href="{{ url_for('map_routes.house_edit', house_id=house.id) }}">Edit House</a>
+            {% endif %}
+        </div>
+    </header>
+
+{% if house.crest_display_url %}
+    <div class="province-card house-crest-card">
+        <img src="{{ house.crest_display_url }}" alt="{{ house.name }} coat of arms">
+    </div>
+{% endif %}
+
+    <div class="province-card">
+        <h2>Controlled Provinces</h2>
+        {% if capital %}
+        <p class="empty-state">Capital: <a href="{{ url_for('map_routes.province_detail', province_id=capital.id) }}">{{ capital.name or capital.id }}</a></p>
+        {% endif %}
+        {% if provinces %}
+        <div class="province-accordion">
+            {% for province in provinces %}
+            <details>
+                <summary>
+                    <a href="{{ url_for('map_routes.province_detail', province_id=province.id) }}">{{ province.name }}</a>
+                </summary>
+                <table class="province-resource-table">
+                    <thead>
+                        <tr>
+                            <th>Resource</th>
+                            <th>Richness</th>
+                            <th>Net</th>
+                            <th>Stockpiles</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in province.resources %}
+                        <tr>
+                            <td>{{ item.name }}</td>
+                            <td>{{ item.richness }}</td>
+                            <td class="{{ item.net_class }}">{{ item.net }}</td>
+                            <td>{{ item.stockpiles }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="empty-state">No provinces assigned to this house.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

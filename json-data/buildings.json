@@ -1,0 +1,671 @@
+{
+  "buildings": [
+    {
+      "name": "Tier 1 Housing",
+      "class": "housing",
+      "tier": 1,
+      "max_tier": 10,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 10,
+        "stone": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 2,
+        "stone": 2
+      },
+      "benefits": {
+        "population_capacity": 5000
+      }
+    },
+    {
+      "name": "Tier 2 Housing",
+      "class": "housing",
+      "tier": 2,
+      "max_tier": 10,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 20,
+        "stone": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 4,
+        "stone": 4
+      },
+      "benefits": {
+        "population_capacity": 10000
+      }
+    },
+    {
+      "name": "Tier 3 Housing",
+      "class": "housing",
+      "tier": 3,
+      "max_tier": 10,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 8,
+        "stone": 8
+      },
+      "benefits": {
+        "population_capacity": 20000
+      }
+    },
+    {
+      "name": "Tier 4 Housing",
+      "class": "housing",
+      "tier": 4,
+      "max_tier": 10,
+      "workforce_required": 4000,
+      "building_cost_per_tick": {
+        "wood": 80,
+        "stone": 80
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 16,
+        "stone": 16
+      },
+      "benefits": {
+        "population_capacity": 40000
+      }
+    },
+    {
+      "name": "Tier 5 Housing",
+      "class": "housing",
+      "tier": 5,
+      "max_tier": 10,
+      "workforce_required": 8000,
+      "building_cost_per_tick": {
+        "wood": 160,
+        "stone": 160
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 32,
+        "stone": 32
+      },
+      "benefits": {
+        "population_capacity": 80000
+      }
+    },
+    {
+      "name": "Tier 6 Housing",
+      "class": "housing",
+      "tier": 6,
+      "max_tier": 10,
+      "workforce_required": 16000,
+      "building_cost_per_tick": {
+        "wood": 320,
+        "stone": 320
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 64,
+        "stone": 64
+      },
+      "benefits": {
+        "population_capacity": 160000
+      }
+    },
+    {
+      "name": "Tier 7 Housing",
+      "class": "housing",
+      "tier": 7,
+      "max_tier": 10,
+      "workforce_required": 32000,
+      "building_cost_per_tick": {
+        "wood": 640,
+        "stone": 640
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 128,
+        "stone": 128
+      },
+      "benefits": {
+        "population_capacity": 320000
+      }
+    },
+    {
+      "name": "Tier 8 Housing",
+      "class": "housing",
+      "tier": 8,
+      "max_tier": 10,
+      "workforce_required": 64000,
+      "building_cost_per_tick": {
+        "wood": 1280,
+        "stone": 1280
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 256,
+        "stone": 256
+      },
+      "benefits": {
+        "population_capacity": 640000
+      }
+    },
+    {
+      "name": "Tier 9 Housing",
+      "class": "housing",
+      "tier": 9,
+      "max_tier": 10,
+      "workforce_required": 128000,
+      "building_cost_per_tick": {
+        "wood": 2560,
+        "stone": 2560
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 512,
+        "stone": 512
+      },
+      "benefits": {
+        "population_capacity": 1280000
+      }
+    },
+    {
+      "name": "Tier 10 Housing",
+      "class": "housing",
+      "tier": 10,
+      "max_tier": 10,
+      "workforce_required": 256000,
+      "building_cost_per_tick": {
+        "wood": 5120,
+        "stone": 5120
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 1024,
+        "stone": 1024
+      },
+      "benefits": {
+        "population_capacity": 2560000
+      }
+    },
+    {
+      "name": "Tier 1 Farm",
+      "class": "farm",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 5,
+        "stone": 5,
+        "mounts": 5
+      },
+      "benefits": {
+        "food_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Farm",
+      "class": "farm",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 10,
+        "stone": 10,
+        "mounts": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "food_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Farm",
+      "class": "farm",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 20,
+        "stone": 20,
+        "mounts": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "food_production": 2500
+      }
+    },
+    {
+      "name": "Tier 1 Sawmill",
+      "class": "sawmill",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "stone": 10,
+        "mounts": 5
+      },
+      "benefits": {
+        "wood_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Sawmill",
+      "class": "sawmill",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "stone": 20,
+        "mounts": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "wood_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Sawmill",
+      "class": "sawmill",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "stone": 40,
+        "mounts": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "wood_production": 2500
+      }
+    },
+    {
+      "name": "Tier 1 Quarry",
+      "class": "quarry",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 10,
+        "mounts": 5
+      },
+      "benefits": {
+        "stone_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Quarry",
+      "class": "quarry",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 20,
+        "mounts": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "stone_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Quarry",
+      "class": "quarry",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 40,
+        "mounts": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "stone_production": 2500
+      }
+    },
+    {
+      "name": "Tier 1 Stable",
+      "class": "stable",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "food": 10,
+        "wood": 5,
+        "stone": 5
+      },
+      "benefits": {
+        "mounts_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Stable",
+      "class": "stable",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "food": 20,
+        "wood": 10,
+        "stone": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "mounts_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Stable",
+      "class": "stable",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "food": 40,
+        "wood": 20,
+        "stone": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "mounts_production": 2500
+      }
+    },
+    {
+      "name": "Tier 1 Mine",
+      "class": "mine",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 10,
+        "stone": 10,
+        "mounts": 5
+      },
+      "benefits": {
+        "metal_ore_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Mine",
+      "class": "mine",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 20,
+        "stone": 20,
+        "mounts": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "metal_ore_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Mine",
+      "class": "mine",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "metal_ore_production": 2500
+      }
+    },
+    {
+      "name": "Tier 1 Gold Mine",
+      "class": "gold_mine",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 10,
+        "stone": 10,
+        "mounts": 5
+      },
+      "benefits": {
+        "precious_ore_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Gold Mine",
+      "class": "gold_mine",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 20,
+        "stone": 20,
+        "mounts": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "precious_ore_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Gold Mine",
+      "class": "gold_mine",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "precious_ore_production": 2500
+      }
+    },
+    {
+      "name": "Tier 1 Hunter's Lodge",
+      "class": "hunters_lodge",
+      "tier": 1,
+      "max_tier": 3,
+      "workforce_required": 500,
+      "building_cost_per_tick": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 10,
+        "stone": 10,
+        "mounts": 5
+      },
+      "benefits": {
+        "luxuries_production": 100
+      }
+    },
+    {
+      "name": "Tier 2 Hunter's Lodge",
+      "class": "hunters_lodge",
+      "tier": 2,
+      "max_tier": 3,
+      "workforce_required": 1000,
+      "building_cost_per_tick": {
+        "wood": 100,
+        "stone": 100,
+        "mounts": 50,
+        "tools": 2,
+        "metal": 10
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 20,
+        "stone": 20,
+        "mounts": 10,
+        "tools": 1
+      },
+      "benefits": {
+        "luxuries_production": 500
+      }
+    },
+    {
+      "name": "Tier 3 Hunter's Lodge",
+      "class": "hunters_lodge",
+      "tier": 3,
+      "max_tier": 3,
+      "workforce_required": 2000,
+      "building_cost_per_tick": {
+        "wood": 200,
+        "stone": 200,
+        "mounts": 100,
+        "tools": 5,
+        "metal": 20
+      },
+      "building_time_ticks": 5,
+      "upkeep": {
+        "wood": 40,
+        "stone": 40,
+        "mounts": 20,
+        "tools": 2
+      },
+      "benefits": {
+        "luxuries_production": 2500
+      }
+    }
+  ]
+}

@@ -814,12 +814,22 @@ h1, h2 {
 }
 
 /* Highlight positive and negative values in resource tables */
-.resource-table td.positive {
+.resource-table td.positive,
+.province-resource-table td.positive {
     color: #afffbd;
+    background-color: #1b4522;
 }
 
-.resource-table td.negative {
+.resource-table td.negative,
+.province-resource-table td.negative {
+    color: #ffff9f;
+    background-color: #45451b;
+}
+
+.resource-table td.negative-critical,
+.province-resource-table td.negative-critical {
     color: #ff9f9f;
+    background-color: #451b1b;
 }
 
 /* Navigation tabs for changes pages */
@@ -1430,6 +1440,32 @@ h1, h2 {
     white-space: nowrap;
 }
 
+.map-tooltip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.map-tooltip-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.map-tooltip-text div:last-child {
+    font-size: 12px;
+    color: #b5c7ff;
+}
+
+.map-tooltip img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    border-radius: 4px;
+    border: 1px solid #333;
+    background: #111;
+}
+
 /* Map builder */
 .map-builder {
     padding: 1rem 0 2rem;
@@ -1615,4 +1651,354 @@ h1, h2 {
 .validation-panel li.warning {
     border-color: #f39c12;
     color: #ffd89f;
+}
+
+/* Province detail page */
+.province-page {
+    width: 92%;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 1.5rem 0 3rem;
+}
+
+.province-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 1rem;
+}
+
+.province-header h1 {
+    margin: 0;
+    font-size: 2rem;
+}
+
+.province-header-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.house-color-chip {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid #333;
+    display: inline-block;
+}
+
+.house-crest-card {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.house-crest-card img {
+    max-width: 240px;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid #333;
+    background: #111;
+}
+
+.house-crest-preview {
+    max-width: 180px;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #111;
+}
+
+.province-house {
+    font-size: 0.95rem;
+    color: #c3dbff;
+    margin: 0;
+}
+
+.province-house span {
+    color: #fff;
+    font-weight: 600;
+}
+
+.province-map-card {
+    background: #1e1e1e;
+    border: 1px solid #333;
+    border-radius: 10px;
+    padding: 0.75rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    max-width: 240px;
+}
+
+.province-top-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 240px) minmax(240px, 360px) minmax(260px, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+    margin-bottom: 1.5rem;
+}
+
+.province-map-header h2 {
+    margin: 0 0 0.25rem;
+}
+
+.province-map-header p {
+    margin: 0 0 0.75rem;
+    color: #b5c7ff;
+    font-size: 0.9rem;
+}
+
+.province-map-snippet {
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 1px solid #2b2b2b;
+    background: transparent;
+    display: block;
+    aspect-ratio: 1 / 1;
+}
+
+.province-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1.5rem;
+}
+
+.province-card {
+    background: #1e1e1e;
+    border: 1px solid #333;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+}
+
+.province-card h2 {
+    margin-top: 0;
+    margin-bottom: 0.75rem;
+}
+
+.province-card.span-all {
+    grid-column: 1 / -1;
+}
+
+.province-table,
+.province-resource-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+}
+
+.province-table th,
+.province-table td,
+.province-resource-table th,
+.province-resource-table td {
+    border: 1px solid #333;
+    padding: 0.5rem 0.65rem;
+}
+
+.province-table th {
+    text-align: left;
+    background: #2a2a2a;
+    color: #cfe1ff;
+}
+
+.province-table td {
+    background: #222;
+}
+
+.province-resource-table th {
+    background: #333;
+    color: #fff;
+    font-size: 0.85rem;
+    white-space: normal;
+    word-break: break-word;
+}
+
+.province-resource-table td {
+    background: #222;
+    text-align: center;
+    font-size: 0.85rem;
+    white-space: normal;
+    word-break: break-word;
+}
+
+.province-resource-table td:first-child {
+    text-align: left;
+}
+
+.meter {
+    width: 100%;
+}
+
+.meter-track {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    height: 24px;
+    background: #2a2a2a;
+    border: 1px solid #333;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.meter-segment {
+    height: 100%;
+    flex: 0 0 auto;
+}
+
+.meter-segment.current {
+    background: #1b4522;
+}
+
+.meter-segment.increase {
+    background: #1f6bd8;
+}
+
+.meter-segment.over {
+    background: #6b5a1b;
+}
+
+.meter-segment.loss {
+    background: #5a1f1f;
+}
+
+.meter-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    color: #f5f7fb;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+}
+
+.meter-block {
+    margin-bottom: 0.85rem;
+}
+
+.meter-title {
+    margin: 0 0 0.4rem;
+    color: #b5c7ff;
+    font-size: 0.85rem;
+}
+
+@media (max-width: 900px) {
+    .province-top-row {
+        grid-template-columns: 1fr;
+    }
+}
+.province-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.5rem;
+}
+
+.province-list li {
+    padding: 0.5rem 0.75rem;
+    background: #222;
+    border: 1px solid #333;
+    border-radius: 6px;
+}
+
+.province-building-summary {
+    margin-bottom: 0.75rem;
+    color: #c3dbff;
+    font-size: 0.9rem;
+}
+
+.province-building-summary strong {
+    color: #fff;
+}
+
+.province-accordion details {
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    background: #1b1b1b;
+    margin-bottom: 0.75rem;
+}
+
+.province-accordion summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #cfe1ff;
+}
+
+.province-accordion table {
+    margin-top: 0.75rem;
+}
+
+.empty-state {
+    color: #9aa3b2;
+    margin: 0.5rem 0 0;
+}
+
+/* Province edit page */
+.province-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.province-edit-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1.5rem;
+}
+
+.province-form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.75rem;
+}
+
+.province-form-row label {
+    font-size: 0.85rem;
+    color: #b5c7ff;
+}
+
+.province-form input,
+.province-form textarea {
+    background: #111;
+    border: 1px solid #333;
+    color: #e0e0e0;
+    border-radius: 4px;
+    padding: 0.5rem 0.6rem;
+    font-size: 0.95rem;
+}
+
+.province-form select {
+    background: #111;
+    border: 1px solid #333;
+    color: #e0e0e0;
+    border-radius: 4px;
+    padding: 0.5rem 0.6rem;
+    font-size: 0.95rem;
+}
+
+.province-form textarea {
+    resize: vertical;
+}
+
+.province-form .form-hint {
+    margin: 0 0 0.75rem;
+    color: #9aa3b2;
+    font-size: 0.85rem;
+}
+
+.province-form .province-resource-table input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+@media (max-width: 900px) {
+    .province-card.span-two {
+        grid-column: span 1;
+    }
 }

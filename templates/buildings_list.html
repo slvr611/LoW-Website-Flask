@@ -1,0 +1,54 @@
+{% extends "layout.html" %}
+
+{% block title %}Buildings{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Buildings</h1>
+    </header>
+
+    {% if buildings %}
+    <div class="province-card span-all">
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Class</th>
+                    <th>Tier</th>
+                    <th>Max tier</th>
+                    <th>Cost / tick</th>
+                    <th>Time (ticks)</th>
+                    <th>Upkeep</th>
+                    <th>Benefits</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for building in buildings %}
+                <tr>
+                    <td>{{ building.name }}</td>
+                    <td>{{ building.class }}</td>
+                    <td>{{ building.tier }}</td>
+                    <td>{{ building.max_tier }}</td>
+                    <td>{{ building.building_cost_per_tick }}</td>
+                    <td>{{ building.building_time_ticks }}</td>
+                    <td>{{ building.upkeep }}</td>
+                    <td>
+                        {% if building.benefits %}
+                            {% for key, value in building.benefits.items() %}
+                                {{ key }}: {{ value }}{% if not loop.last %}, {% endif %}
+                            {% endfor %}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty-state">No buildings configured yet.</p>
+    {% endif %}
+</section>
+{% endblock %}

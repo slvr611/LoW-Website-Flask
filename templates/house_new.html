@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+
+{% block title %}Create House{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Create House</h1>
+        <p class="province-house">Add a new ruling house.</p>
+    </header>
+
+    {% if error %}
+    <p class="empty-state">{{ error }}</p>
+    {% endif %}
+
+    <form method="post" class="province-form" enctype="multipart/form-data">
+        <div class="province-card">
+            <div class="province-form-row">
+                <label for="house-name">House name</label>
+                <input id="house-name" name="name" required>
+            </div>
+            <div class="province-form-row">
+                <label for="house-description">Description</label>
+                <textarea id="house-description" name="description" rows="4"></textarea>
+            </div>
+            <div class="province-form-row">
+                <label for="house-color">House color</label>
+                <input id="house-color" name="color" type="color" value="#777777">
+            </div>
+            <div class="province-form-row">
+                <label for="house-crest">Coat of arms</label>
+                <input id="house-crest" name="crest" type="file" accept="image/*">
+            </div>
+        </div>
+        <div class="form-actions">
+            <button class="map-btn primary" type="submit">Create House</button>
+            <a class="map-btn" href="{{ url_for('map_routes.houses_list') }}">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

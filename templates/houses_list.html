@@ -1,0 +1,33 @@
+{% extends "layout.html" %}
+
+{% block title %}Houses{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Houses</h1>
+        {% if g.user and g.user.is_admin %}
+        <div class="province-header-meta">
+            <a class="map-btn" href="{{ url_for('map_routes.house_new') }}">Create House</a>
+        </div>
+        {% endif %}
+    </header>
+
+    <section class="province-grid">
+        {% for house in houses %}
+        <div class="province-card">
+            <h2>{{ house.name }}</h2>
+            {% if house.description %}
+            <p class="empty-state">{{ house.description }}</p>
+            {% endif %}
+            {% if house.color %}
+            <span class="house-color-chip" style="background-color: {{ house.color }};"></span>
+            {% endif %}
+            <a class="map-btn" href="{{ url_for('map_routes.house_detail', house_id=house.id) }}">View House</a>
+        </div>
+        {% else %}
+        <p class="empty-state">No houses created yet.</p>
+        {% endfor %}
+    </section>
+</section>
+{% endblock %}

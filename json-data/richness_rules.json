@@ -1,0 +1,66 @@
+{
+  "stddev": 5,
+  "resources": [
+    "Food",
+    "Wood",
+    "Stone",
+    "Mounts",
+    "Metal Ore",
+    "Precious Ore",
+    "Luxuries"
+  ],
+  "base": {
+    "Food": 90,
+    "Wood": 0,
+    "Stone": 0,
+    "Mounts": 90,
+    "Metal Ore": 0,
+    "Precious Ore": 0,
+    "Luxuries": 2
+  },
+  "vegetation": {
+    "Food": -40,
+    "Wood": 60,
+    "Stone": 0,
+    "Mounts": -60,
+    "Metal Ore": 0,
+    "Precious Ore": 0,
+    "Luxuries": 8
+  },
+  "rockiness": {
+    "Food": -80,
+    "Wood": 0,
+    "Stone": 60,
+    "Mounts": -60,
+    "Metal Ore": 40,
+    "Precious Ore": 20,
+    "Luxuries": -2
+  },
+  "cold_temperature_multipliers": {
+    "Food": 1,
+    "Wood": 1.5,
+    "Stone": 1.5,
+    "Mounts": 1,
+    "Metal Ore": 2,
+    "Precious Ore": 3,
+    "Luxuries": 3
+  },
+  "standard_temperature_multipliers": {
+    "Food": 1,
+    "Wood": 1,
+    "Stone": 1,
+    "Mounts": 1,
+    "Metal Ore": 1,
+    "Precious Ore": 1,
+    "Luxuries": 1
+  },
+  "hot_temperature_multipliers": {
+    "Food": 1,
+    "Wood": 1,
+    "Stone": 1,
+    "Mounts": 1,
+    "Metal Ore": 1,
+    "Precious Ore": 1,
+    "Luxuries": 1
+  }
+}

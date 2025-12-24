@@ -1,0 +1,140 @@
+{
+  "rules": [
+    {
+      "name": "Sea",
+      "is_sea": true
+    },
+    {
+      "name": "Desert",
+      "temperature": [75, 100],
+      "vegetation": [0, 25],
+      "rockiness": [0, 25]
+    },
+    {
+      "name": "Wasteland",
+      "temperature": [75, 100],
+      "vegetation": [0, 25],
+      "rockiness": [25, 75]
+    },
+    {
+      "name": "Badlands",
+      "temperature": [75, 100],
+      "vegetation": [0, 25],
+      "rockiness": [75, 100]
+    },
+    {
+      "name": "Jungle",
+      "temperature": [75, 100],
+      "vegetation": [25, 100],
+      "rockiness": [0, 100]
+    },
+    {
+      "name": "Savannah",
+      "temperature": [50, 75],
+      "vegetation": [0, 25],
+      "rockiness": [0, 50]
+    },
+    {
+      "name": "Steppe",
+      "temperature": [50, 75],
+      "vegetation": [0, 25],
+      "rockiness": [50, 100]
+    },
+    {
+      "name": "Forest",
+      "temperature": [25, 75],
+      "vegetation": [25, 75],
+      "rockiness": [0, 25]
+    },
+    {
+      "name": "Hilly Forest",
+      "temperature": [25, 75],
+      "vegetation": [25, 75],
+      "rockiness": [25, 75]
+    },
+    {
+      "name": "Mountainous Forest",
+      "temperature": [25, 75],
+      "vegetation": [25, 75],
+      "rockiness": [75, 100]
+    },
+    {
+      "name": "Dense Forest",
+      "temperature": [25, 75],
+      "vegetation": [75, 100],
+      "rockiness": [0, 25]
+    },
+    {
+      "name": "Hilly Dense Forest",
+      "temperature": [25, 75],
+      "vegetation": [75, 100],
+      "rockiness": [25, 75]
+    },
+    {
+      "name": "Mountainous Dense Forest",
+      "temperature": [25, 75],
+      "vegetation": [75, 100],
+      "rockiness": [75, 100]
+    },
+    {
+      "name": "Grassland",
+      "temperature": [25, 50],
+      "vegetation": [0, 25],
+      "rockiness": [0, 25]
+    },
+    {
+      "name": "Hills",
+      "temperature": [25, 50],
+      "vegetation": [0, 25],
+      "rockiness": [25, 75]
+    },
+    {
+      "name": "Mountains",
+      "temperature": [25, 50],
+      "vegetation": [0, 25],
+      "rockiness": [75, 100]
+    },
+    {
+      "name": "Tundra",
+      "temperature": [0, 25],
+      "vegetation": [0, 50],
+      "rockiness": [0, 100]
+    },
+    {
+      "name": "Boreal Forest",
+      "temperature": [0, 25],
+      "vegetation": [25, 75],
+      "rockiness": [0, 25]
+    },
+    {
+      "name": "Dense Boreal Forest",
+      "temperature": [0, 25],
+      "vegetation": [75, 100],
+      "rockiness": [0, 25]
+    },
+    {
+      "name": "Hilly Boreal Forest",
+      "temperature": [0, 25],
+      "vegetation": [25, 75],
+      "rockiness": [25, 75]
+    },
+    {
+      "name": "Mountainous Boreal Forest",
+      "temperature": [0, 25],
+      "vegetation": [25, 75],
+      "rockiness": [75, 100]
+    },
+    {
+      "name": "Hilly Dense Boreal Forest",
+      "temperature": [0, 25],
+      "vegetation": [75, 100],
+      "rockiness": [25, 75]
+    },
+    {
+      "name": "Mountainous Dense Boreal Forest",
+      "temperature": [0, 25],
+      "vegetation": [75, 100],
+      "rockiness": [75, 100]
+    }
+  ]
+}

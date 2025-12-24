@@ -1,0 +1,85 @@
+{
+  "title": "ProvinceDetails",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "house": { "type": "string" },
+    "political_control": { "type": "string" },
+    "stability": { "type": "number" },
+    "tax_rate": { "type": "string" },
+    "base_temperature": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "temperature": { "type": "number" },
+    "is_sea": { "type": "boolean" },
+    "vegetation": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "rockiness": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "population": { "type": "number" },
+    "population_capacity": { "type": "number" },
+    "prosperity": { "type": "number" },
+    "prosperity_gain_per_tick": { "type": "number" },
+    "resources": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "base_food_richness": { "type": "number" },
+    "base_mounts_richness": { "type": "number" },
+    "calculated_food_richness": { "type": "number" },
+    "calculated_mounts_richness": { "type": "number" },
+    "richness": { "type": "object", "additionalProperties": { "type": "number" } },
+    "production": { "type": "object", "additionalProperties": { "type": "number" } },
+    "consumption": { "type": "object", "additionalProperties": { "type": "number" } },
+    "local_net_production": { "type": "object", "additionalProperties": { "type": "number" } },
+    "trade": { "type": "object", "additionalProperties": { "type": "number" } },
+    "total_net_production": { "type": "object", "additionalProperties": { "type": "number" } },
+    "stockpiles": { "type": "object", "additionalProperties": { "type": "number" } },
+    "buildings": { "type": "array", "items": { "type": "string" } },
+    "buildings_state": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "status": { "type": "string", "enum": ["construction", "upgrading", "finished"] }
+        },
+        "required": ["name", "status"]
+      }
+    },
+    "units": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": ["id", "name"],
+  "default": {
+    "house": "Unassigned",
+    "political_control": "Neutral",
+    "stability": 100,
+    "tax_rate": "Normal",
+    "base_temperature": 50,
+    "temperature": 50,
+    "is_sea": false,
+    "vegetation": 50,
+    "rockiness": 50,
+    "population": 0,
+    "population_capacity": 0,
+    "prosperity": 0,
+    "prosperity_gain_per_tick": 0,
+    "resources": [
+      "Food",
+      "Wood",
+      "Stone",
+      "Mounts",
+      "Metal Ore",
+      "Precious Ore",
+      "Luxuries",
+      "Metal",
+      "Tools"
+    ],
+    "base_food_richness": 0,
+    "base_mounts_richness": 0,
+    "calculated_food_richness": 0,
+    "calculated_mounts_richness": 0,
+    "buildings": [],
+    "buildings_state": [],
+    "units": []
+  }
+}

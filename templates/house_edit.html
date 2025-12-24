@@ -1,0 +1,53 @@
+{% extends "layout.html" %}
+
+{% block title %}Edit House: {{ house.name }}{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Edit {{ house.name }}</h1>
+    </header>
+
+    <form method="post" class="province-form" enctype="multipart/form-data">
+        <div class="province-card">
+            <div class="province-form-row">
+                <label>House name</label>
+                <input value="{{ house.name }}" disabled>
+            </div>
+            <div class="province-form-row">
+                <label for="house-description">Description</label>
+                <textarea id="house-description" name="description" rows="4">{{ house.description }}</textarea>
+            </div>
+            {% if house.crest_display_url %}
+            <div class="province-form-row">
+                <label>Current coat of arms</label>
+                <img class="house-crest-preview" src="{{ house.crest_display_url }}" alt="{{ house.name }} coat of arms">
+            </div>
+            {% endif %}
+            <div class="province-form-row">
+                <label for="house-capital">Capital province</label>
+                <select id="house-capital" name="capital_province_id">
+                    <option value="">None</option>
+                    {% for province in controlled_provinces %}
+                    <option value="{{ province.id }}" {% if province.id == house.capital_province_id %}selected{% endif %}>
+                        {{ province.name or province.id }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="province-form-row">
+                <label for="house-color">House color</label>
+                <input id="house-color" name="color" type="color" value="{{ house.color or '#777777' }}">
+            </div>
+            <div class="province-form-row">
+                <label for="house-crest">Coat of arms</label>
+                <input id="house-crest" name="crest" type="file" accept="image/*">
+            </div>
+        </div>
+        <div class="form-actions">
+            <button class="map-btn primary" type="submit">Save House</button>
+            <a class="map-btn" href="{{ url_for('map_routes.house_detail', house_id=house.id) }}">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}
