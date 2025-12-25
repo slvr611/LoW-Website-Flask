@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, session, redirect, url_for, g, send_from_directory, after_this_request, request, jsonify, abort
+from flask import Blueprint, render_template, session, redirect, url_for, g, send_from_directory, after_this_request, request, jsonify, abort, flash
 from werkzeug.utils import secure_filename
 from pymongo import ASCENDING
 from app_core import mongo
@@ -10,6 +10,7 @@ import random
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 import logging
+import heapq
 
 map_routes = Blueprint('map_routes', __name__)
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "schemas", "province_details.json")
@@ -167,6 +168,20 @@ def load_population_rules():
         return {}
     return data if isinstance(data, dict) else {}
 
+def parse_tax_rate(value):
+    if value is None:
+        return 25
+    if isinstance(value, (int, float)):
+        return int(round(float(value)))
+    text = str(value).strip()
+    match = re.search(r"[-+]?\d*\.?\d+", text)
+    if not match:
+        return 25
+    try:
+        return int(round(float(match.group(0))))
+    except ValueError:
+        return 25
+
 def get_pops_per_food():
     rules = load_population_rules()
     value = rules.get("pops_per_food", 100)
@@ -274,8 +289,36 @@ def describe_terrain(temperature, vegetation, rockiness, is_sea=False):
         return "Sea"
     return "Unknown"
 
-def calculate_stability(details):
-    return 100
+def calculate_stability(details, distance_to_capital=0, total_net_map=None):
+    tax_rate = parse_tax_rate(details.get("tax_rate", 0))
+    try:
+        distance = float(distance_to_capital or 0)
+    except (TypeError, ValueError):
+        distance = 0
+    total_net_map = total_net_map if isinstance(total_net_map, dict) else {}
+    try:
+        luxury_net = float(total_net_map.get("Luxuries", 0))
+    except (TypeError, ValueError):
+        luxury_net = 0
+    population = details.get("population", 0)
+    try:
+        population = float(population)
+    except (TypeError, ValueError):
+        population = 0
+    population_capacity = calculate_population_capacity(details)
+    try:
+        population_capacity = float(population_capacity)
+    except (TypeError, ValueError):
+        population_capacity = 0
+    overage = max(0, population - population_capacity)
+
+    stability = 100
+    stability -= 2 * tax_rate
+    stability -= 20 * distance
+    stability += 2 * luxury_net
+    stability -= 0.1 * overage
+
+    return int(round(clamp(stability, -100, 100)))
 
 def calculate_population_change(details):
     return details.get("population_change", 0)
@@ -607,25 +650,32 @@ def build_province_adjacency(map_doc):
             adjacency.setdefault(pid, set()).update([other for other in province_ids if other != pid])
     return adjacency
 
-def find_province_distance(map_doc, start_id, goal_id):
+def find_province_distance(map_doc, start_id, goal_id, sea_map=None):
     if not start_id or not goal_id or start_id == goal_id:
         return 0 if start_id == goal_id and start_id else None
     adjacency = build_province_adjacency(map_doc)
     if start_id not in adjacency or goal_id not in adjacency:
         return None
-    visited = {start_id}
-    queue = [(start_id, 0)]
-    head = 0
-    while head < len(queue):
-        current, dist = queue[head]
-        head += 1
+
+    def is_sea(pid):
+        if isinstance(sea_map, dict):
+            return bool(sea_map.get(pid))
+        return False
+
+    distances = {start_id: 0}
+    heap = [(0, start_id)]
+    while heap:
+        dist, current = heapq.heappop(heap)
+        if current == goal_id:
+            return dist
+        if dist != distances.get(current):
+            continue
         for neighbor in adjacency.get(current, []):
-            if neighbor in visited:
-                continue
-            if neighbor == goal_id:
-                return dist + 1
-            visited.add(neighbor)
-            queue.append((neighbor, dist + 1))
+            weight = 2 if not is_sea(current) and not is_sea(neighbor) else 1
+            next_dist = dist + weight
+            if next_dist < distances.get(neighbor, float("inf")):
+                distances[neighbor] = next_dist
+                heapq.heappush(heap, (next_dist, neighbor))
     return None
 
 @map_routes.route("/map")
@@ -652,17 +702,25 @@ def default_province_details(province_id, province_name):
 def province_detail(province_id):
     map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
     provinces = {p.get("id"): p for p in map_doc.get("provinces", []) if isinstance(p, dict)}
+    province_names = {pid: data.get("name") for pid, data in provinces.items()}
     province = provinces.get(province_id) or {"id": province_id, "name": province_id}
     details = mongo.db.province_details.find_one({"id": province_id}) or {}
     house = mongo.db.houses.find_one({"name": details.get("house", "")}, {"_id": 0}) if details.get("house") else None
     capital_id = house.get("capital_province_id") if house else None
     capital = provinces.get(capital_id) if capital_id else None
-    distance_to_capital = find_province_distance(map_doc, province_id, capital_id) if capital_id else None
+    sea_map = {doc.get("id"): doc.get("is_sea", False) for doc in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "is_sea": 1}) if doc.get("id")}
+    distance_to_capital = find_province_distance(map_doc, province_id, capital_id, sea_map) if capital_id else None
     defaults = default_province_details(province_id, province.get("name", province_id))
 
     def get_number(value, fallback=0):
         try:
             return float(value)
+        except (TypeError, ValueError):
+            return fallback
+
+    def get_int_value(value, fallback=0):
+        try:
+            return int(round(float(value)))
         except (TypeError, ValueError):
             return fallback
 
@@ -697,16 +755,35 @@ def province_detail(province_id):
         resources.append(
             {
                 "name": name,
-                "richness": get_number(richness_map.get(name)),
+                "richness": get_int_value(richness_map.get(name)),
                 "production": get_number(production_map.get(name)),
                 "consumption": get_number(consumption_map.get(name)),
                 "local_net_production": get_number(local_net_map.get(name)),
                 "trade": get_number(trade_map.get(name)),
                 "total_net_production": get_number(total_net_map.get(name)),
-                "stockpiles": get_number(stockpiles_map.get(name)),
+                "stockpiles": get_int_value(stockpiles_map.get(name)),
                 "net_class": net_change_class(net_val, stock_val),
             }
         )
+
+    trade_routes = []
+    routes = trade_doc.get("routes", [])
+    if isinstance(routes, list):
+        for route in routes:
+            if not isinstance(route, dict):
+                continue
+            if route.get("from") == province_id or route.get("to") == province_id:
+                trade_routes.append(
+                    {
+                        "resource": route.get("resource"),
+                        "from": route.get("from"),
+                        "to": route.get("to"),
+                        "amount": route.get("amount"),
+                        "from_name": province_names.get(route.get("from"), route.get("from")),
+                        "to_name": province_names.get(route.get("to"), route.get("to")),
+                        "direction": "exports" if route.get("from") == province_id else "imports",
+                    }
+                )
 
     population = details.get("population", defaults["population"])
     population_capacity = calculate_population_capacity(details)
@@ -730,7 +807,7 @@ def province_detail(province_id):
         house_capital=capital.get("name") if capital else None,
         distance_to_capital=distance_to_capital,
         political_control=details.get("political_control", defaults["political_control"]),
-        stability=calculate_stability(details),
+        stability=calculate_stability(details, distance_to_capital, total_net_map),
         tax_rate=details.get("tax_rate", defaults["tax_rate"]),
         base_temperature=details.get("base_temperature", defaults.get("base_temperature", 50)),
         temperature=calculate_temperature(details),
@@ -754,6 +831,7 @@ def province_detail(province_id):
         calculated_food_richness=calculate_food_mounts_richness(details).get("food"),
         calculated_mounts_richness=calculate_food_mounts_richness(details).get("mounts"),
         resources=resources,
+        trade_routes=trade_routes,
         buildings=building_effects.get("states", []),
         building_benefits=building_effects.get("benefits", {}),
         building_upkeep=building_effects.get("upkeep", {}),
@@ -830,11 +908,11 @@ def province_edit(province_id):
         name = request.form.get("name", "").strip() or province.get("name", province_id)
         house = request.form.get("house", "").strip() or defaults.get("house", "Unassigned")
         political_control = request.form.get("political_control", "").strip() or defaults.get("political_control", "Neutral")
-        tax_rate = request.form.get("tax_rate", "").strip() or defaults.get("tax_rate", "Normal")
+        tax_rate = parse_tax_rate(request.form.get("tax_rate", "").strip() or defaults.get("tax_rate", 50))
         base_temperature = get_int(request.form.get("base_temperature"), defaults.get("base_temperature", 50))
         base_temperature = max(0, min(100, base_temperature))
-        base_food_richness = get_number(request.form.get("base_food_richness"), defaults.get("base_food_richness", 0))
-        base_mounts_richness = get_number(request.form.get("base_mounts_richness"), defaults.get("base_mounts_richness", 0))
+        base_food_richness = int(round(get_number(details.get("base_food_richness"), defaults.get("base_food_richness", 0))))
+        base_mounts_richness = int(round(get_number(details.get("base_mounts_richness"), defaults.get("base_mounts_richness", 0))))
         is_sea = request.form.get("is_sea") == "on"
         vegetation = get_int(request.form.get("vegetation"), defaults.get("vegetation", 50))
         vegetation = max(0, min(100, vegetation))
@@ -843,7 +921,7 @@ def province_edit(province_id):
         if is_sea:
             vegetation = 0
             rockiness = 0
-        population = get_number(request.form.get("population"))
+        population = int(round(get_number(request.form.get("population"))))
         prosperity = get_number(request.form.get("prosperity"))
 
         resource_names = [item.strip() for item in request.form.getlist("resource_name") if item.strip()]
@@ -855,7 +933,7 @@ def province_edit(province_id):
             for idx, resource in enumerate(resource_names):
                 if idx >= len(values):
                     break
-                metric[resource] = get_number(values[idx])
+                metric[resource] = int(round(get_number(values[idx])))
             return metric
 
         def build_metric_from_existing(source):
@@ -961,13 +1039,13 @@ def province_edit(province_id):
         resources.append(
             {
                 "name": name,
-                "richness": richness_map.get(name, 0),
+                "richness": int(round(richness_map.get(name, 0))),
                 "production": production_map.get(name, 0),
                 "consumption": consumption_map.get(name, 0),
                 "local_net_production": local_net_map.get(name, 0),
                 "trade": trade_map.get(name, 0),
                 "total_net_production": total_net_map.get(name, 0),
-                "stockpiles": stockpiles_map.get(name, 0),
+                "stockpiles": int(round(stockpiles_map.get(name, 0))),
                 "net_class": net_change_class(net_val, stock_val),
             }
         )
@@ -984,7 +1062,7 @@ def province_edit(province_id):
         province_name=details.get("name") or province.get("name") or province_id,
         house=current_house,
         political_control=details.get("political_control", defaults.get("political_control", "Neutral")),
-        tax_rate=details.get("tax_rate", defaults.get("tax_rate", "Normal")),
+        tax_rate=parse_tax_rate(details.get("tax_rate", defaults.get("tax_rate", 50))),
         base_temperature=details.get("base_temperature", defaults.get("base_temperature", 50)),
         base_food_richness=details.get("base_food_richness", details.get("richness", {}).get("Food", defaults.get("base_food_richness", 0))),
         base_mounts_richness=details.get("base_mounts_richness", details.get("richness", {}).get("Mounts", defaults.get("base_mounts_richness", 0))),
@@ -1235,7 +1313,8 @@ def tick_province_resources():
             next_stockpiles[resource] = current + delta
         mongo.db.province_details.update_one({"id": pid}, {"$set": {"stockpiles": next_stockpiles}}, upsert=True)
         updated += 1
-    return jsonify({"updated": updated})
+    flash(f"Resource tick complete: {updated} provinces updated.")
+    return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 def calculate_trade_routes():
     defaults = load_schema_defaults()
@@ -1316,7 +1395,8 @@ def tick_trade_routes():
         {"$set": {"name": "current", "routes": trades, "totals": trade_totals, "updated_at": datetime.datetime.utcnow()}},
         upsert=True,
     )
-    return jsonify({"routes": len(trades), "provinces": len(trade_totals)})
+    flash(f"Trade tick complete: {len(trades)} routes across {len(trade_totals)} provinces.")
+    return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 
 @map_routes.route("/api/map-data", methods=["GET", "POST"])

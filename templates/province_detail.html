@@ -46,8 +46,8 @@
             <table class="province-table">
                 <tbody>
                     <tr><th>Political control</th><td>{{ political_control }}</td></tr>
-                    <tr><th>Stability</th><td>{{ stability }}</td></tr>
-                    <tr><th>Tax rate</th><td>{{ tax_rate }}</td></tr>
+                    <tr><th>Stability</th><td>{{ stability }}%</td></tr>
+                    <tr><th>Tax rate</th><td>{{ tax_rate }}%</td></tr>
                     <tr>
                         <th>Population</th>
                         <td>
@@ -171,6 +171,34 @@
             <p class="empty-state">No units stationed.</p>
             {% endif %}
         </div>
+    </section>
+
+    <section class="province-card">
+        <h2>Trade Routes</h2>
+        {% if trade_routes %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Direction</th>
+                    <th>Resource</th>
+                    <th>Target</th>
+                    <th>Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for route in trade_routes %}
+                <tr>
+                    <td>{{ route.direction }}</td>
+                    <td>{{ route.resource }}</td>
+                    <td>{% if route.direction == "exports" %}{{ route.to_name }}{% else %}{{ route.from_name }}{% endif %}</td>
+                    <td>{{ route.amount }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No active trade routes.</p>
+        {% endif %}
     </section>
 </section>
 

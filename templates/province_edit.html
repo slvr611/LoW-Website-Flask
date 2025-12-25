@@ -46,14 +46,6 @@
                     <label for="province-rockiness">Rockiness (0-100)</label>
                     <input id="province-rockiness" name="rockiness" type="number" min="0" max="100" step="1" value="{{ rockiness }}">
                 </div>
-                <div class="province-form-row">
-                    <label for="province-base-food-richness">Base food richness</label>
-                    <input id="province-base-food-richness" name="base_food_richness" type="number" step="any" value="{{ base_food_richness }}">
-                </div>
-                <div class="province-form-row">
-                    <label for="province-base-mounts-richness">Base mounts richness</label>
-                    <input id="province-base-mounts-richness" name="base_mounts_richness" type="number" step="any" value="{{ base_mounts_richness }}">
-                </div>
             </div>
 
             <div class="province-card">
@@ -64,7 +56,7 @@
                 </div>
                 <div class="province-form-row">
                     <label for="province-tax-rate">Tax rate</label>
-                    <input id="province-tax-rate" name="tax_rate" value="{{ tax_rate }}">
+                    <input id="province-tax-rate" name="tax_rate" type="number" min="0" max="100" step="1" value="{{ tax_rate }}">
                 </div>
                 <div class="province-form-row">
                     <label for="province-population">Population</label>
