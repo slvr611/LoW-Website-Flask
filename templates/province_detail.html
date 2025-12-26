@@ -62,8 +62,21 @@
                         </td>
                     </tr>
                     <tr><th>Distance to capital</th><td>{% if distance_to_capital is not none %}{{ distance_to_capital }}{% else %}N/A{% endif %}</td></tr>
-                    <tr><th>Prosperity</th><td>{{ prosperity }}</td></tr>
-                    <tr><th>Prosperity gain / tick</th><td>{{ prosperity_gain_per_tick }}</td></tr>
+                    <tr>
+                        <th>Prosperity</th>
+                        <td>
+                            <div class="center-meter">
+                                <div class="center-meter-track">
+                                    <span class="center-meter-mid"></span>
+                                    {% for segment in prosperity_bar.segments %}
+                                    <span class="center-meter-segment {{ segment.class }}" style="left: {{ segment.left }}%; width: {{ segment.width }}%;"></span>
+                                    {% endfor %}
+                                    <span class="center-meter-label">{{ prosperity_bar.label }}</span>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr><th>Migration attraction</th><td>{{ migration_attraction }}</td></tr>
                 </tbody>
             </table>
         </div>
@@ -188,10 +201,10 @@
             <tbody>
                 {% for route in trade_routes %}
                 <tr>
-                    <td>{{ route.direction }}</td>
+                    <td class="trade-{{ route.direction }}">{{ route.direction }}</td>
                     <td>{{ route.resource }}</td>
                     <td>{% if route.direction == "exports" %}{{ route.to_name }}{% else %}{{ route.from_name }}{% endif %}</td>
-                    <td>{{ route.amount }}</td>
+                    <td class="trade-{{ route.direction }}">{{ route.amount }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -199,6 +212,36 @@
         {% else %}
         <p class="empty-state">No active trade routes.</p>
         {% endif %}
+    </section>
+
+    <section class="province-card">
+        <details class="province-accordion">
+            <summary>Migration</summary>
+            {% if migration_routes %}
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Direction</th>
+                        <th>From</th>
+                        <th>To</th>
+                        <th>Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for route in migration_routes %}
+                    <tr>
+                        <td>{{ route.direction }}</td>
+                        <td>{{ route.from_name }}</td>
+                        <td>{{ route.to_name }}</td>
+                        <td>{{ route.amount }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="empty-state">No migration routes this tick.</p>
+            {% endif %}
+        </details>
     </section>
 </section>
 

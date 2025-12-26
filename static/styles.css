@@ -1827,6 +1827,14 @@ h1, h2 {
     text-align: left;
 }
 
+.trade-imports {
+    color: #afffbd;
+}
+
+.trade-exports {
+    color: #ff9f9f;
+}
+
 .meter {
     width: 100%;
 }
@@ -1883,6 +1891,62 @@ h1, h2 {
     margin: 0 0 0.4rem;
     color: #b5c7ff;
     font-size: 0.85rem;
+}
+
+.center-meter {
+    width: 100%;
+}
+
+.center-meter-track {
+    position: relative;
+    height: 24px;
+    background: #2a2a2a;
+    border: 1px solid #333;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.center-meter-mid {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #3f3f3f;
+}
+
+.center-meter-segment {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+}
+
+.center-meter-segment.positive {
+    background: #6b5a1b;
+}
+
+.center-meter-segment.negative {
+    background: #c27a1a;
+}
+
+.center-meter-segment.gain {
+    background: #1b4522;
+}
+
+.center-meter-segment.loss {
+    background: #5a1f1f;
+}
+
+.center-meter-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    color: #f5f7fb;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
 }
 
 @media (max-width: 900px) {

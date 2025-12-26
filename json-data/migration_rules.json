@@ -1,0 +1,6 @@
+{
+    "k_mig": 0.0000005,
+    "dist_exp": 2,
+    "dist_floor": 1,
+    "max_share": 0.001
+}

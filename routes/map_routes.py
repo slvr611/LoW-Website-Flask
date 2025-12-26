@@ -21,6 +21,7 @@ RICHNESS_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "
 FOOD_MOUNTS_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "food_mounts_rules.json")
 BUILDINGS_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "buildings.json")
 POPULATION_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "population_rules.json")
+MIGRATION_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "migration_rules.json")
 
 def slugify(text):
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", str(text).strip().lower())
@@ -168,6 +169,16 @@ def load_population_rules():
         return {}
     return data if isinstance(data, dict) else {}
 
+def load_migration_rules():
+    if not os.path.exists(MIGRATION_RULES_PATH):
+        return {}
+    try:
+        with open(MIGRATION_RULES_PATH, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
 def parse_tax_rate(value):
     if value is None:
         return 25
@@ -209,9 +220,14 @@ def format_meter_value(value):
         numeric = float(value)
     except (TypeError, ValueError):
         return "0"
-    if abs(numeric - round(numeric)) < 0.01:
-        return f"{int(round(numeric)):,}"
-    return f"{numeric:,.2f}"
+    return f"{int(round(numeric)):,}"
+
+def format_decimal_value(value, digits=2):
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return "0"
+    return f"{numeric:,.{digits}f}"
 
 def build_meter_segments(current, cap, delta=0):
     try:
@@ -248,6 +264,53 @@ def build_meter_segments(current, cap, delta=0):
     add_segment("current", base_current)
     add_segment("increase", increase)
     add_segment("over", over)
+    return segments
+
+def build_center_meter(current, delta):
+    try:
+        current_val = float(current)
+    except (TypeError, ValueError):
+        current_val = 0
+    try:
+        delta_val = float(delta)
+    except (TypeError, ValueError):
+        delta_val = 0
+
+    current_clamped = clamp(current_val, -100, 100)
+    next_clamped = clamp(current_val + delta_val, -100, 100)
+    delta_clamped = next_clamped - current_clamped
+    current_offset = (current_clamped / 100) * 50
+    delta_offset = (delta_clamped / 100) * 50
+
+    current_start = 50
+    current_end = 50 + current_offset
+    if current_offset < 0:
+        current_start, current_end = current_end, current_start
+
+    delta_start = 50 + current_offset
+    delta_end = delta_start + delta_offset
+    if delta_offset < 0:
+        delta_start, delta_end = delta_end, delta_start
+
+    segments = []
+    current_width = max(0, current_end - current_start)
+    if current_width > 0:
+        segments.append(
+            {
+                "class": "positive" if current_clamped >= 0 else "negative",
+                "left": round(current_start, 2),
+                "width": round(current_width, 2),
+            }
+        )
+    delta_width = max(0, delta_end - delta_start)
+    if delta_width > 0:
+        segments.append(
+            {
+                "class": "gain" if delta_val >= 0 else "loss",
+                "left": round(delta_start, 2),
+                "width": round(delta_width, 2),
+            }
+        )
     return segments
 
 def rule_matches(rule, temperature, vegetation, rockiness, is_sea=False):
@@ -320,12 +383,60 @@ def calculate_stability(details, distance_to_capital=0, total_net_map=None):
 
     return int(round(clamp(stability, -100, 100)))
 
+def calculate_population_growth(details):
+    population = details.get("population", 0)
+    try:
+        population = float(population)
+    except (TypeError, ValueError):
+        population = 0
+    population_capacity = calculate_population_capacity(details)
+    try:
+        population_capacity = float(population_capacity)
+    except (TypeError, ValueError):
+        population_capacity = 0
+    prosperity = details.get("prosperity", 0)
+    try:
+        prosperity = float(prosperity)
+    except (TypeError, ValueError):
+        prosperity = 0
+    if population_capacity <= 0:
+        return 0
+    base_growth = population_capacity * 0.0004
+    s_curve_growth = population * 0.005 * (1 - population / population_capacity) * (1 + (prosperity / 100))
+    return base_growth + s_curve_growth
+
 def calculate_population_change(details):
-    return details.get("population_change", 0)
+    if "population_change" in details:
+        try:
+            return float(details.get("population_change") or 0)
+        except (TypeError, ValueError):
+            return 0
+    return calculate_population_growth(details)
 
 def calculate_population_capacity(details):
     effects = calculate_building_effects(details)
     return effects.get("benefits", {}).get("population_capacity", 0)
+
+def calculate_migration_attraction(details):
+    prosperity = details.get("prosperity", 0)
+    try:
+        prosperity = float(prosperity)
+    except (TypeError, ValueError):
+        prosperity = 0
+    population = details.get("population", 0)
+    try:
+        population = float(population)
+    except (TypeError, ValueError):
+        population = 0
+    population_capacity = calculate_population_capacity(details)
+    try:
+        population_capacity = float(population_capacity)
+    except (TypeError, ValueError):
+        population_capacity = 0
+    migration_attraction = prosperity * 100
+    if prosperity > 0:
+        migration_attraction += (population_capacity - population) * (prosperity / 100)
+    return int(round(migration_attraction))
 
 def calculate_workforce_required(details):
     buildings = load_buildings()
@@ -352,8 +463,35 @@ def calculate_workforce_available(details):
         population = 0
     return population * get_workforce_ratio()
 
-def calculate_prosperity_gain_per_tick(details):
-    return 0
+def calculate_prosperity_gain_per_tick(details, stability=None, resource_flows=None, stockpiles=None):
+    if resource_flows is None:
+        building_effects = calculate_building_effects(details)
+        resource_flows = calculate_resource_flows(details, building_effects)
+    production = resource_flows.get("production", {})
+    consumption = resource_flows.get("consumption", {})
+    prod_total = sum(float(value) for value in production.values() if isinstance(value, (int, float)))
+    cons_total = sum(float(value) for value in consumption.values() if isinstance(value, (int, float)))
+
+    if stability is None:
+        stability = calculate_stability(details, 0, resource_flows.get("total_net_production", {}))
+
+    if stability < 0:
+        gain = -0.1 * abs(stability)
+    else:
+        base_gain = prod_total * 0.001 + cons_total * 0.0005
+        gain = base_gain * (stability / 100)
+
+    penalty = 0
+    stockpiles = stockpiles if isinstance(stockpiles, dict) else details.get("stockpiles", {})
+    if isinstance(stockpiles, dict):
+        for value in stockpiles.values():
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                continue
+            if numeric < 0:
+                penalty += 0.1 * abs(numeric)
+    return gain - penalty
 
 def calculate_temperature(details):
     base = details.get("base_temperature", 50)
@@ -514,6 +652,8 @@ def calculate_resource_flows(details, building_effects):
         richness = float(richness_map.get(resource_key, 0) or 0)
         production[resource_key] = production.get(resource_key, 0) + amount * (richness / 100)
 
+    production = {key: int(round(value)) for key, value in production.items()}
+
     consumption = {}
     for source in (building_effects.get("upkeep", {}), building_effects.get("build_cost", {})):
         for key, value in source.items():
@@ -526,6 +666,8 @@ def calculate_resource_flows(details, building_effects):
                 continue
             consumption[resource_key] = consumption.get(resource_key, 0) + amount
 
+    consumption = {key: int(round(value)) for key, value in consumption.items()}
+
     population = details.get("population", 0)
     try:
         population = float(population)
@@ -534,6 +676,8 @@ def calculate_resource_flows(details, building_effects):
     pops_per_food = get_pops_per_food()
     if population > 0 and pops_per_food > 0:
         consumption["Food"] = consumption.get("Food", 0) + (population / pops_per_food)
+
+    consumption["Food"] = int(round(consumption.get("Food", 0)))
 
     local_net = {}
     all_resources = set(production.keys()) | set(consumption.keys())
@@ -650,6 +794,101 @@ def build_province_adjacency(map_doc):
             adjacency.setdefault(pid, set()).update([other for other in province_ids if other != pid])
     return adjacency
 
+def build_weighted_distances(adjacency, sea_map):
+    distances = {}
+    def is_sea(pid):
+        return bool(sea_map.get(pid)) if isinstance(sea_map, dict) else False
+
+    for start_id in adjacency.keys():
+        dist_map = {start_id: 0}
+        heap = [(0, start_id)]
+        while heap:
+            dist, current = heapq.heappop(heap)
+            if dist != dist_map.get(current):
+                continue
+            for neighbor in adjacency.get(current, []):
+                weight = 2 if not is_sea(current) and not is_sea(neighbor) else 1
+                next_dist = dist + weight
+                if next_dist < dist_map.get(neighbor, float("inf")):
+                    dist_map[neighbor] = next_dist
+                    heapq.heappush(heap, (next_dist, neighbor))
+        distances[start_id] = dist_map
+    return distances
+
+def calculate_migration_routes(map_doc, provinces):
+    rules = load_migration_rules()
+    k_mig = float(rules.get("k_mig", 0.0000005))
+    dist_exp = float(rules.get("dist_exp", 2))
+    dist_floor = float(rules.get("dist_floor", 1))
+    max_share = float(rules.get("max_share", 0.001))
+
+    sea_map = {p.get("id"): p.get("is_sea", False) for p in provinces if p.get("id")}
+    adjacency = build_province_adjacency(map_doc)
+    distance_map = build_weighted_distances(adjacency, sea_map)
+
+    attraction = {}
+    population = {}
+    for details in provinces:
+        pid = details.get("id")
+        if not pid:
+            continue
+        attraction[pid] = calculate_migration_attraction(details)
+        try:
+            pop_val = float(details.get("population", 0))
+        except (TypeError, ValueError):
+            pop_val = 0
+        if sea_map.get(pid):
+            pop_val = 0
+        population[pid] = pop_val
+
+    routes = []
+    totals = {}
+    available = {pid: max(0, float(pop)) for pid, pop in population.items()}
+    debug = {
+        "k_mig": k_mig,
+        "dist_exp": dist_exp,
+        "dist_floor": dist_floor,
+        "max_share": max_share,
+        "max_abs_base_flow": 0,
+        "max_abs_flow": 0,
+        "max_abs_delta_attraction": 0,
+        "max_avg_pop": 0,
+        "max_distance": 0,
+    }
+    ids = [pid for pid in population.keys()]
+    for idx, pid in enumerate(ids):
+        for other in ids[idx + 1:]:
+            dist = distance_map.get(pid, {}).get(other)
+            if dist is None:
+                continue
+            avg_pop = (population[pid] + population[other]) / 2
+            debug["max_avg_pop"] = max(debug["max_avg_pop"], avg_pop)
+            debug["max_distance"] = max(debug["max_distance"], dist)
+            delta_attraction = attraction.get(other, 0) - attraction.get(pid, 0)
+            debug["max_abs_delta_attraction"] = max(debug["max_abs_delta_attraction"], abs(delta_attraction))
+            base_flow = k_mig * (attraction.get(other, 0) - attraction.get(pid, 0)) * avg_pop
+            base_flow /= (dist ** dist_exp + dist_floor)
+            debug["max_abs_base_flow"] = max(debug["max_abs_base_flow"], abs(base_flow))
+            max_flow = max_share * avg_pop
+            flow = clamp(base_flow, -max_flow, max_flow)
+            debug["max_abs_flow"] = max(debug["max_abs_flow"], abs(flow))
+            flow = int(round(flow))
+            if flow == 0:
+                continue
+            if flow > 0:
+                from_id, to_id, amount = pid, other, flow
+            else:
+                from_id, to_id, amount = other, pid, abs(flow)
+            if available.get(from_id, 0) <= 0:
+                continue
+            amount = min(amount, int(available.get(from_id, 0)))
+            if amount <= 0:
+                continue
+            routes.append({"from": from_id, "to": to_id, "amount": amount})
+            totals[from_id] = totals.get(from_id, 0) - amount
+            totals[to_id] = totals.get(to_id, 0) + amount
+            available[from_id] = max(0, available.get(from_id, 0) - amount)
+    return routes, totals, debug
 def find_province_distance(map_doc, start_id, goal_id, sea_map=None):
     if not start_id or not goal_id or start_id == goal_id:
         return 0 if start_id == goal_id and start_id else None
@@ -724,6 +963,17 @@ def province_detail(province_id):
         except (TypeError, ValueError):
             return fallback
 
+    def round_dict_values(source):
+        rounded = {}
+        if not isinstance(source, dict):
+            return rounded
+        for key, value in source.items():
+            try:
+                rounded[key] = int(round(float(value)))
+            except (TypeError, ValueError):
+                continue
+        return rounded
+
     building_effects = calculate_building_effects(details)
     resource_flows = calculate_resource_flows(details, building_effects)
 
@@ -756,11 +1006,11 @@ def province_detail(province_id):
             {
                 "name": name,
                 "richness": get_int_value(richness_map.get(name)),
-                "production": get_number(production_map.get(name)),
-                "consumption": get_number(consumption_map.get(name)),
-                "local_net_production": get_number(local_net_map.get(name)),
-                "trade": get_number(trade_map.get(name)),
-                "total_net_production": get_number(total_net_map.get(name)),
+                "production": get_int_value(production_map.get(name)),
+                "consumption": get_int_value(consumption_map.get(name)),
+                "local_net_production": get_int_value(local_net_map.get(name)),
+                "trade": get_int_value(trade_map.get(name)),
+                "total_net_production": get_int_value(total_net_map.get(name)),
                 "stockpiles": get_int_value(stockpiles_map.get(name)),
                 "net_class": net_change_class(net_val, stock_val),
             }
@@ -773,30 +1023,64 @@ def province_detail(province_id):
             if not isinstance(route, dict):
                 continue
             if route.get("from") == province_id or route.get("to") == province_id:
+                try:
+                    route_amount = int(round(float(route.get("amount", 0))))
+                except (TypeError, ValueError):
+                    route_amount = 0
                 trade_routes.append(
                     {
                         "resource": route.get("resource"),
                         "from": route.get("from"),
                         "to": route.get("to"),
-                        "amount": route.get("amount"),
+                        "amount": route_amount,
                         "from_name": province_names.get(route.get("from"), route.get("from")),
                         "to_name": province_names.get(route.get("to"), route.get("to")),
                         "direction": "exports" if route.get("from") == province_id else "imports",
                     }
                 )
 
+    migration_doc = mongo.db.migration_routes.find_one({"name": "current"}) or {}
+    migration_routes = []
+    migration_list = migration_doc.get("routes", [])
+    if isinstance(migration_list, list):
+        for route in migration_list:
+            if not isinstance(route, dict):
+                continue
+            if route.get("from") == province_id or route.get("to") == province_id:
+                try:
+                    mig_amount = int(round(float(route.get("amount", 0))))
+                except (TypeError, ValueError):
+                    mig_amount = 0
+                migration_routes.append(
+                    {
+                        "from": route.get("from"),
+                        "to": route.get("to"),
+                        "amount": mig_amount,
+                        "from_name": province_names.get(route.get("from"), route.get("from")),
+                        "to_name": province_names.get(route.get("to"), route.get("to")),
+                        "direction": "outgoing" if route.get("from") == province_id else "incoming",
+                    }
+                )
+
+    stability_value = calculate_stability(details, distance_to_capital, total_net_map)
     population = details.get("population", defaults["population"])
     population_capacity = calculate_population_capacity(details)
     population_change = calculate_population_change(details)
     population_bar = {
         "segments": build_meter_segments(population, population_capacity, population_change),
-        "label": f"{format_meter_value(population)} / {format_meter_value(population_capacity)}",
+        "label": f"{format_meter_value(population)} + {format_meter_value(population_change)} / {format_meter_value(population_capacity)}",
     }
     workforce_required = calculate_workforce_required(details)
     workforce_available = calculate_workforce_available(details)
     workforce_bar = {
         "segments": build_meter_segments(workforce_required, workforce_available, 0),
         "label": f"{format_meter_value(workforce_required)} / {format_meter_value(workforce_available)}",
+    }
+    prosperity_value = float(details.get("prosperity", defaults["prosperity"]))
+    prosperity_delta = float(calculate_prosperity_gain_per_tick(details, stability_value, resource_flows, stockpiles_map))
+    prosperity_bar = {
+        "segments": build_center_meter(prosperity_value, prosperity_delta),
+        "label": f"{format_decimal_value(prosperity_value, 3)} ({prosperity_delta:+.3f})",
     }
 
     return render_template(
@@ -807,8 +1091,8 @@ def province_detail(province_id):
         house_capital=capital.get("name") if capital else None,
         distance_to_capital=distance_to_capital,
         political_control=details.get("political_control", defaults["political_control"]),
-        stability=calculate_stability(details, distance_to_capital, total_net_map),
-        tax_rate=details.get("tax_rate", defaults["tax_rate"]),
+        stability=stability_value,
+        tax_rate=parse_tax_rate(details.get("tax_rate", defaults["tax_rate"])),
         base_temperature=details.get("base_temperature", defaults.get("base_temperature", 50)),
         temperature=calculate_temperature(details),
         vegetation=details.get("vegetation", defaults.get("vegetation", 50)),
@@ -820,22 +1104,25 @@ def province_detail(province_id):
             details.get("rockiness", defaults.get("rockiness", 50)),
             details.get("is_sea", defaults.get("is_sea", False)),
         ),
-        population=population,
-        population_capacity=population_capacity,
+        population=int(round(population)),
+        population_capacity=int(round(population_capacity)),
         population_bar=population_bar,
         workforce_bar=workforce_bar,
-        prosperity=details.get("prosperity", defaults["prosperity"]),
-        prosperity_gain_per_tick=calculate_prosperity_gain_per_tick(details),
+        prosperity=prosperity_value,
+        prosperity_gain_per_tick=prosperity_delta,
+        prosperity_bar=prosperity_bar,
+        migration_attraction=calculate_migration_attraction(details),
         base_food_richness=details.get("base_food_richness", details.get("richness", {}).get("Food", defaults.get("base_food_richness", 0))),
         base_mounts_richness=details.get("base_mounts_richness", details.get("richness", {}).get("Mounts", defaults.get("base_mounts_richness", 0))),
-        calculated_food_richness=calculate_food_mounts_richness(details).get("food"),
-        calculated_mounts_richness=calculate_food_mounts_richness(details).get("mounts"),
+        calculated_food_richness=get_int_value(calculate_food_mounts_richness(details).get("food")),
+        calculated_mounts_richness=get_int_value(calculate_food_mounts_richness(details).get("mounts")),
         resources=resources,
         trade_routes=trade_routes,
+        migration_routes=migration_routes,
         buildings=building_effects.get("states", []),
         building_benefits=building_effects.get("benefits", {}),
-        building_upkeep=building_effects.get("upkeep", {}),
-        building_costs=building_effects.get("build_cost", {}),
+        building_upkeep=round_dict_values(building_effects.get("upkeep")),
+        building_costs=round_dict_values(building_effects.get("build_cost")),
         units=details.get("units") if isinstance(details.get("units"), list) else defaults["units"],
     )
 
@@ -1040,11 +1327,11 @@ def province_edit(province_id):
             {
                 "name": name,
                 "richness": int(round(richness_map.get(name, 0))),
-                "production": production_map.get(name, 0),
-                "consumption": consumption_map.get(name, 0),
-                "local_net_production": local_net_map.get(name, 0),
-                "trade": trade_map.get(name, 0),
-                "total_net_production": total_net_map.get(name, 0),
+                "production": int(round(production_map.get(name, 0))),
+                "consumption": int(round(consumption_map.get(name, 0))),
+                "local_net_production": int(round(local_net_map.get(name, 0))),
+                "trade": int(round(trade_map.get(name, 0))),
+                "total_net_production": int(round(total_net_map.get(name, 0))),
                 "stockpiles": int(round(stockpiles_map.get(name, 0))),
                 "net_class": net_change_class(net_val, stock_val),
             }
@@ -1117,11 +1404,11 @@ def house_detail(house_id):
         resources = []
         for name in resource_names:
             if name == "Food":
-                richness_val = calculated.get("food", richness_map.get(name, 0))
+                richness_val = int(round(calculated.get("food", richness_map.get(name, 0))))
             elif name == "Mounts":
-                richness_val = calculated.get("mounts", richness_map.get(name, 0))
+                richness_val = int(round(calculated.get("mounts", richness_map.get(name, 0))))
             else:
-                richness_val = richness_map.get(name, 0)
+                richness_val = int(round(richness_map.get(name, 0)))
             stock_val = stockpiles_map.get(name)
             net_val = resource_flows.get("total_net_production", {}).get(name, 0)
             if isinstance(trade_for_province, dict):
@@ -1133,9 +1420,9 @@ def house_detail(house_id):
             resources.append(
                 {
                     "name": name,
-                    "richness": richness_val,
-                    "net": net_val,
-                    "stockpiles": stock_val,
+                    "richness": int(round(richness_val)),
+                    "net": int(round(net_val)),
+                    "stockpiles": int(round(stock_val or 0)),
                     "net_class": net_change_class(net_val, stock_val),
                 }
             )
@@ -1279,10 +1566,46 @@ def tick_province_resources():
         abort(403)
     defaults = load_schema_defaults()
     updated = 0
-    for details in mongo.db.province_details.find({}, {"_id": 0}):
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    sea_map = {doc.get("id"): doc.get("is_sea", False) for doc in all_details if doc.get("id")}
+    house_caps = {
+        house.get("name"): house.get("capital_province_id")
+        for house in mongo.db.houses.find({}, {"_id": 0, "name": 1, "capital_province_id": 1})
+        if house.get("name")
+    }
+    migration_routes, migration_totals, migration_debug = calculate_migration_routes(map_doc, all_details)
+    mongo.db.migration_routes.update_one(
+        {"name": "current"},
+        {
+            "$set": {
+                "name": "current",
+                "routes": migration_routes,
+                "totals": migration_totals,
+                "debug": migration_debug,
+                "updated_at": datetime.datetime.utcnow(),
+            }
+        },
+        upsert=True,
+    )
+    for details in all_details:
         pid = details.get("id")
         if not pid:
             continue
+        population_change = calculate_population_growth(details)
+        migration_change = 0
+        if isinstance(migration_totals, dict):
+            try:
+                migration_change = float(migration_totals.get(pid, 0))
+            except (TypeError, ValueError):
+                migration_change = 0
+        net_population_change = population_change + migration_change
+        population = details.get("population", 0)
+        try:
+            population = float(population)
+        except (TypeError, ValueError):
+            population = 0
+        next_population = population + net_population_change
         building_effects = calculate_building_effects(details)
         resource_flows = calculate_resource_flows(details, building_effects)
         net = resource_flows.get("total_net_production", {})
@@ -1311,9 +1634,35 @@ def tick_province_resources():
             except (TypeError, ValueError):
                 current = 0
             next_stockpiles[resource] = current + delta
-        mongo.db.province_details.update_one({"id": pid}, {"$set": {"stockpiles": next_stockpiles}}, upsert=True)
+        house_name = details.get("house")
+        capital_id = house_caps.get(house_name)
+        distance_to_capital = find_province_distance(map_doc, pid, capital_id, sea_map) if capital_id else 0
+        stability_value = calculate_stability(details, distance_to_capital, net)
+        prosperity_gain = calculate_prosperity_gain_per_tick(details, stability_value, resource_flows, next_stockpiles)
+        current_prosperity = details.get("prosperity", 0)
+        try:
+            current_prosperity = float(current_prosperity)
+        except (TypeError, ValueError):
+            current_prosperity = 0
+        next_prosperity = current_prosperity + prosperity_gain
+        mongo.db.province_details.update_one(
+            {"id": pid},
+            {
+                "$set": {
+                    "stockpiles": next_stockpiles,
+                    "population": int(round(next_population)),
+                    "population_change": int(round(net_population_change)),
+                    "prosperity": next_prosperity,
+                    "prosperity_gain_per_tick": prosperity_gain,
+                }
+            },
+            upsert=True,
+        )
         updated += 1
-    flash(f"Resource tick complete: {updated} provinces updated.")
+    flash(
+        f"Resource tick complete: {updated} provinces updated. "
+        f"Migration routes: {len(migration_routes)}."
+    )
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 def calculate_trade_routes():
@@ -1398,6 +1747,53 @@ def tick_trade_routes():
     flash(f"Trade tick complete: {len(trades)} routes across {len(trade_totals)} provinces.")
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
+@map_routes.route("/admin/provinces/tick-migration", methods=["GET", "POST"])
+def tick_migration_routes():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    migration_routes, migration_totals, migration_debug = calculate_migration_routes(map_doc, all_details)
+    mongo.db.migration_routes.update_one(
+        {"name": "current"},
+        {
+            "$set": {
+                "name": "current",
+                "routes": migration_routes,
+                "totals": migration_totals,
+                "debug": migration_debug,
+                "updated_at": datetime.datetime.utcnow(),
+            }
+        },
+        upsert=True,
+    )
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        growth_change = calculate_population_growth(details)
+        try:
+            migration_change = float(migration_totals.get(pid, 0))
+        except (TypeError, ValueError):
+            migration_change = 0
+        net_change = growth_change + migration_change
+        mongo.db.province_details.update_one(
+            {"id": pid},
+            {"$set": {"population_change": int(round(net_change))}},
+            upsert=True,
+        )
+    if migration_routes:
+        flash(f"Migration tick complete: {len(migration_routes)} routes updated.")
+    else:
+        flash(
+            "Migration tick complete: 0 routes. "
+            f"Max base flow {migration_debug.get('max_abs_base_flow', 0):.4f}, "
+            f"max flow {migration_debug.get('max_abs_flow', 0):.4f}, "
+            f"max delta attraction {migration_debug.get('max_abs_delta_attraction', 0)}, "
+            f"max avg pop {migration_debug.get('max_avg_pop', 0):.0f}, "
+            f"max distance {migration_debug.get('max_distance', 0)}."
+        )
+    return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 @map_routes.route("/api/map-data", methods=["GET", "POST"])
 def map_data():
