@@ -1243,6 +1243,14 @@ def province_edit(province_id):
             buildings_state.append({"name": building_name, "status": status})
         units = [item.strip() for item in request.form.get("units", "").splitlines() if item.strip()]
 
+        richness_map = build_metric(richness_vals)
+        if "Food" in richness_map:
+            base_food_richness = int(round(richness_map.get("Food", base_food_richness)))
+        if "Mounts" in richness_map:
+            base_mounts_richness = int(round(richness_map.get("Mounts", base_mounts_richness)))
+        if is_sea:
+            base_mounts_richness = 0
+
         payload = {
             "id": province_id,
             "name": name,
@@ -1258,7 +1266,7 @@ def province_edit(province_id):
             "population": population,
             "prosperity": prosperity,
             "resources": resource_names,
-            "richness": build_metric(richness_vals),
+            "richness": richness_map,
             "production": build_metric_from_existing(details.get("production")),
             "consumption": build_metric_from_existing(details.get("consumption")),
             "local_net_production": build_metric_from_existing(details.get("local_net_production")),
@@ -1552,9 +1560,19 @@ def assign_province_richness():
             for keep in excluded:
                 if keep in details["richness"]:
                     richness[keep] = details["richness"][keep]
+        base_food_richness = int(round(richness.get("Food", merged.get("base_food_richness", 0))))
+        base_mounts_richness = 0 if merged.get("is_sea") else int(
+            round(richness.get("Mounts", merged.get("base_mounts_richness", 0)))
+        )
         mongo.db.province_details.update_one(
             {"id": pid},
-            {"$set": {"richness": richness}},
+            {
+                "$set": {
+                    "richness": richness,
+                    "base_food_richness": base_food_richness,
+                    "base_mounts_richness": base_mounts_richness,
+                }
+            },
             upsert=True,
         )
         updates += 1
