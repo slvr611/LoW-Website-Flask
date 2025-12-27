@@ -17,6 +17,9 @@
 					<li class="nav-item"><a href="/">Home</a></li>
 					<li class="nav-item"><a href="/map">Map</a></li>
 					<li class="nav-item"><a href="/houses">Houses</a></li>
+					{% if g.user %}
+					<li class="nav-item"><a href="/commands">Commands</a></li>
+					{% endif %}
 					<li class="nav-item"><a href="/buildings">Buildings</a></li>
 				</ul>
 			</div>
@@ -33,6 +36,8 @@
 									<li><a href="/admin/provinces/tick-resources">Run Resource Tick</a></li>
 									<li><a href="/admin/provinces/tick-trade">Run Trade Tick</a></li>
 									<li><a href="/admin/provinces/tick-migration">Run Migration Tick</a></li>
+									<li><a href="/admin/trade-routes">Trade Routes</a></li>
+									<li><a href="/admin/commands">Commands</a></li>
 								</ul>
 							</li>
 						{% endif %}
@@ -44,6 +49,21 @@
 								</ul>
 							{% endif %}
 						</li>
+
+						{% if g.user %}
+						<li class="nav-item dropdown">
+							<a href="#" class="dropbtn">My Realm</a>
+							<ul class="dropdown-content">
+								<li><a href="/commands">My Commands</a></li>
+								{% for house in owned_houses %}
+								<li><a href="{{ url_for('map_routes.house_detail', house_id=house.id) }}">House: {{ house.name }}</a></li>
+								{% endfor %}
+								{% for province in owned_provinces %}
+								<li><a href="{{ url_for('map_routes.province_detail', province_id=province.id) }}">Province: {{ province.name }}</a></li>
+								{% endfor %}
+							</ul>
+						</li>
+						{% endif %}
 
 						<a href="/logout">Logout</a>
 						<a href="/players/item/{{ g.user.name }}">

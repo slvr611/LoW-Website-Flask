@@ -1,0 +1,16 @@
+{
+    "dist_exp": 2,
+    "dist_floor": 1,
+    "net_price_slope": 0.5,
+    "stockpile_price_slope": 0.2,
+    "min_price": 1,
+    "max_price": 1000,
+    "stockpile_demand_multiplier": 3,
+    "mounts_cost_per_unit": 0.1,
+    "money_cost_per_unit": 1,
+    "trade_chunk_pct": 0.05,
+    "min_trade_amount": 1,
+    "prosperity_price_multiplier": 0.001,
+    "siphon_max": 0.7,
+    "siphon_log_scale": 1
+}

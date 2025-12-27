@@ -47,7 +47,22 @@
                 <tbody>
                     <tr><th>Political control</th><td>{{ political_control }}</td></tr>
                     <tr><th>Stability</th><td>{{ stability }}%</td></tr>
-                    <tr><th>Tax rate</th><td>{{ tax_rate }}%</td></tr>
+                    <tr>
+                        <th>Tax rate</th>
+                        <td>
+                            {{ tax_rate }}%
+                            {% if is_owner %}
+                            <form class="command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                                <input type="hidden" name="command_type" value="set_tax_rate">
+                                <input name="tax_rate" type="number" min="0" max="100" step="1" value="{{ tax_rate }}">
+                                <button class="map-btn" type="submit">Queue change</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr><th>Tax base</th><td>{{ tax_base }}</td></tr>
+                    <tr><th>Tax base remaining</th><td>{{ tax_base_remaining }}</td></tr>
+                    <tr><th>House income</th><td>{{ house_income }}</td></tr>
                     <tr>
                         <th>Population</th>
                         <td>
@@ -170,6 +185,28 @@
             {% else %}
             <p class="empty-state">No buildings listed.</p>
             {% endif %}
+            {% if is_owner %}
+            <form class="command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                <label>
+                    Action
+                    <select name="command_type">
+                        <option value="build_start">Start construction</option>
+                        <option value="build_upgrade">Upgrade building</option>
+                        <option value="build_dismantle">Dismantle building</option>
+                    </select>
+                </label>
+                <label>
+                    Building
+                    <select name="building_name">
+                        <option value="">Select building</option>
+                        {% for building in building_options %}
+                        <option value="{{ building }}">{{ building }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="map-btn" type="submit">Queue building command</button>
+            </form>
+            {% endif %}
         </div>
 
         <div class="province-card">
@@ -212,6 +249,32 @@
         {% else %}
         <p class="empty-state">No active trade routes.</p>
         {% endif %}
+        {% if is_owner %}
+        <form class="command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+            <input type="hidden" name="command_type" value="trade_route">
+            <label>
+                Destination
+                <select name="trade_to_id">
+                    {% for province in all_provinces %}
+                    <option value="{{ province.id }}">{{ province.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>
+                Resource
+                <select name="resource">
+                    {% for res in resource_names %}
+                    <option value="{{ res }}">{{ res }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>
+                Amount
+                <input name="amount" type="number" min="1" step="1">
+            </label>
+            <button class="map-btn" type="submit">Queue trade route</button>
+        </form>
+        {% endif %}
     </section>
 
     <section class="province-card">
@@ -243,7 +306,78 @@
             {% endif %}
         </details>
     </section>
+
+    {% if is_owner %}
+    <script>
+      (function () {
+        const duplicates = {{ duplicate_commands | tojson }};
+        const forms = document.querySelectorAll(".command-form");
+
+        const matches = (cmdType, payload) => {
+          return duplicates.some((item) => {
+            if (!item || item.command_type !== cmdType) return false;
+            const stored = item.payload || {};
+            return Object.keys(payload).every((key) => String(stored[key] ?? "") === String(payload[key] ?? ""));
+          });
+        };
+
+        forms.forEach((form) => {
+          form.addEventListener("submit", (event) => {
+            const cmdType = form.querySelector("[name='command_type']").value;
+            const payload = {};
+            if (cmdType === "set_tax_rate") {
+              payload.tax_rate = form.querySelector("[name='tax_rate']").value;
+            } else if (cmdType === "trade_route") {
+              payload.to_id = form.querySelector("[name='trade_to_id']").value;
+              payload.resource = form.querySelector("[name='resource']").value;
+              payload.amount = form.querySelector("[name='amount']").value;
+            } else if (cmdType === "build_start" || cmdType === "build_upgrade" || cmdType === "build_dismantle") {
+              payload.building_name = form.querySelector("[name='building_name']").value;
+            }
+            if (matches(cmdType, payload)) {
+              const proceed = window.confirm("A matching command is already queued. Queue another anyway?");
+              if (!proceed) {
+                event.preventDefault();
+              }
+            }
+          });
+        });
+      })();
+    </script>
+    {% endif %}
 </section>
+
+{% if is_owner %}
+<section class="province-card">
+    <details class="province-accordion">
+        <summary>Queued Commands</summary>
+        {% if province_commands %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Command</th>
+                    <th>Details</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cmd in province_commands %}
+                <tr>
+                    <td>{{ cmd.command_type }}</td>
+                    <td>{{ cmd.detail_summary }}</td>
+                    <td>{{ cmd.status }}</td>
+                    <td>{{ cmd.created_at }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No queued commands for this province.</p>
+        {% endif %}
+    </details>
+</section>
+{% endif %}
 
 <script src="{{ url_for('static', filename='js/province-detail.js') }}"></script>
 {% endblock %}

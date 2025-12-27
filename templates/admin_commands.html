@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+
+{% block title %}All Commands{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>All queued commands</h1>
+    </header>
+
+    <div class="province-card">
+        {% if commands %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Owner</th>
+                    <th>House</th>
+                    <th>Command</th>
+                    <th>Province</th>
+                    <th>Details</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cmd in commands %}
+                <tr>
+                    <td>{{ cmd.owner_name }}</td>
+                    <td>{{ cmd.house_name }}</td>
+                    <td>{{ cmd.command_type }}</td>
+                    <td>{{ cmd.province_name }}</td>
+                    <td>{{ cmd.detail_summary }}</td>
+                    <td>{{ cmd.status }}</td>
+                    <td>{{ cmd.created_at }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No commands queued.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

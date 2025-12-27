@@ -9,6 +9,7 @@ import re
 import random
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from bson import ObjectId
 import logging
 import heapq
 
@@ -22,6 +23,8 @@ FOOD_MOUNTS_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__))
 BUILDINGS_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "buildings.json")
 POPULATION_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "population_rules.json")
 MIGRATION_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "migration_rules.json")
+TRADE_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "trade_rules.json")
+TRADE_PRICES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "trade_prices.json")
 
 def slugify(text):
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", str(text).strip().lower())
@@ -174,6 +177,26 @@ def load_migration_rules():
         return {}
     try:
         with open(MIGRATION_RULES_PATH, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def load_trade_rules():
+    if not os.path.exists(TRADE_RULES_PATH):
+        return {}
+    try:
+        with open(TRADE_RULES_PATH, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def load_trade_prices():
+    if not os.path.exists(TRADE_PRICES_PATH):
+        return {}
+    try:
+        with open(TRADE_PRICES_PATH, "r", encoding="utf-8") as handle:
             data = json.load(handle)
     except (OSError, json.JSONDecodeError):
         return {}
@@ -416,6 +439,39 @@ def calculate_population_change(details):
 def calculate_population_capacity(details):
     effects = calculate_building_effects(details)
     return effects.get("benefits", {}).get("population_capacity", 0)
+
+def calculate_tax_base(details, trade_totals=None):
+    population = details.get("population", 0)
+    try:
+        population = float(population)
+    except (TypeError, ValueError):
+        population = 0
+    workforce_required = calculate_workforce_required(details)
+    workforce_employed = max(0, min(population, workforce_required))
+    prosperity = details.get("prosperity", 0)
+    try:
+        prosperity = float(prosperity)
+    except (TypeError, ValueError):
+        prosperity = 0
+    prosperity = clamp(prosperity, -100, 100)
+    prosperity_multiplier = 1 + (prosperity / 100) * 0.5
+
+    trade_totals = trade_totals if isinstance(trade_totals, dict) else {}
+    export_total = 0
+    import_total = 0
+    for value in trade_totals.values():
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        if numeric < 0:
+            export_total += abs(numeric)
+        elif numeric > 0:
+            import_total += numeric
+    trade_impact = export_total - import_total
+    weighted_population = (population - workforce_employed) + (workforce_employed * 2)
+
+    return int(round((weighted_population * prosperity_multiplier) + trade_impact))
 
 def calculate_migration_attraction(details):
     prosperity = details.get("prosperity", 0)
@@ -815,6 +871,39 @@ def build_weighted_distances(adjacency, sea_map):
         distances[start_id] = dist_map
     return distances
 
+def build_shortest_path(adjacency, start_id, goal_id, sea_map):
+    if start_id == goal_id:
+        return [start_id]
+    def is_sea(pid):
+        return bool(sea_map.get(pid)) if isinstance(sea_map, dict) else False
+    distances = {start_id: 0}
+    prev = {}
+    heap = [(0, start_id)]
+    while heap:
+        dist, current = heapq.heappop(heap)
+        if current == goal_id:
+            break
+        if dist != distances.get(current):
+            continue
+        for neighbor in adjacency.get(current, []):
+            weight = 2 if not is_sea(current) and not is_sea(neighbor) else 1
+            next_dist = dist + weight
+            if next_dist < distances.get(neighbor, float("inf")):
+                distances[neighbor] = next_dist
+                prev[neighbor] = current
+                heapq.heappush(heap, (next_dist, neighbor))
+    if goal_id not in prev and goal_id != start_id:
+        return []
+    path = [goal_id]
+    current = goal_id
+    while current != start_id:
+        current = prev.get(current)
+        if current is None:
+            return []
+        path.append(current)
+    path.reverse()
+    return path
+
 def calculate_migration_routes(map_doc, provinces):
     rules = load_migration_rules()
     k_mig = float(rules.get("k_mig", 0.0000005))
@@ -945,6 +1034,7 @@ def province_detail(province_id):
     province = provinces.get(province_id) or {"id": province_id, "name": province_id}
     details = mongo.db.province_details.find_one({"id": province_id}) or {}
     house = mongo.db.houses.find_one({"name": details.get("house", "")}, {"_id": 0}) if details.get("house") else None
+    is_owner = bool(g.user and house and house.get("owner_id") == g.user.get("id"))
     capital_id = house.get("capital_province_id") if house else None
     capital = provinces.get(capital_id) if capital_id else None
     sea_map = {doc.get("id"): doc.get("is_sea", False) for doc in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "is_sea": 1}) if doc.get("id")}
@@ -1078,10 +1168,50 @@ def province_detail(province_id):
     }
     prosperity_value = float(details.get("prosperity", defaults["prosperity"]))
     prosperity_delta = float(calculate_prosperity_gain_per_tick(details, stability_value, resource_flows, stockpiles_map))
+    trade_bonus = 0
+    trade_prosperity = trade_doc.get("prosperity_totals", {}) if isinstance(trade_doc, dict) else {}
+    if isinstance(trade_prosperity, dict):
+        try:
+            trade_bonus = float(trade_prosperity.get(province_id, 0))
+        except (TypeError, ValueError):
+            trade_bonus = 0
+    prosperity_delta += trade_bonus
+    province_trade_totals = trade_totals.get(province_id, {}) if isinstance(trade_totals, dict) else {}
+    tax_base_value = calculate_tax_base(details, province_trade_totals)
+    tax_base_remaining = details.get("tax_base_remaining", tax_base_value)
+    tax_rate_value = parse_tax_rate(details.get("tax_rate", defaults["tax_rate"]))
+    house_income = int(round(tax_base_value * (tax_rate_value / 100)))
     prosperity_bar = {
         "segments": build_center_meter(prosperity_value, prosperity_delta),
         "label": f"{format_decimal_value(prosperity_value, 3)} ({prosperity_delta:+.3f})",
     }
+    duplicate_commands = []
+    if is_owner:
+        duplicate_commands = list(
+            mongo.db.house_commands.find(
+                {"owner_id": g.user.get("id"), "province_id": province_id, "status": "queued"},
+                {"_id": 0, "command_type": 1, "payload": 1},
+            )
+        )
+    province_commands = []
+    if is_owner:
+        province_commands = list(
+            mongo.db.house_commands.find(
+                {"owner_id": g.user.get("id"), "province_id": province_id},
+                {"_id": 0, "command_type": 1, "payload": 1, "status": 1, "created_at": 1},
+            ).sort("created_at", -1)
+        )
+        for cmd in province_commands:
+            cmd["detail_summary"] = json.dumps(cmd.get("payload", {}))
+            cmd["created_at"] = cmd.get("created_at").strftime("%Y-%m-%d %H:%M") if cmd.get("created_at") else ""
+    buildings_catalog = load_buildings()
+    building_names = sorted({b.get("name") for b in buildings_catalog if isinstance(b, dict) and b.get("name")})
+    all_provinces = [
+        {"id": item.get("id"), "name": item.get("name") or item.get("id")}
+        for item in map_doc.get("provinces", [])
+        if isinstance(item, dict) and item.get("id")
+    ]
+    all_provinces.sort(key=lambda item: item.get("name", item.get("id", "")))
 
     return render_template(
         "province_detail.html",
@@ -1092,7 +1222,7 @@ def province_detail(province_id):
         distance_to_capital=distance_to_capital,
         political_control=details.get("political_control", defaults["political_control"]),
         stability=stability_value,
-        tax_rate=parse_tax_rate(details.get("tax_rate", defaults["tax_rate"])),
+        tax_rate=tax_rate_value,
         base_temperature=details.get("base_temperature", defaults.get("base_temperature", 50)),
         temperature=calculate_temperature(details),
         vegetation=details.get("vegetation", defaults.get("vegetation", 50)),
@@ -1111,6 +1241,9 @@ def province_detail(province_id):
         prosperity=prosperity_value,
         prosperity_gain_per_tick=prosperity_delta,
         prosperity_bar=prosperity_bar,
+        tax_base=tax_base_value,
+        tax_base_remaining=tax_base_remaining,
+        house_income=house_income,
         migration_attraction=calculate_migration_attraction(details),
         base_food_richness=details.get("base_food_richness", details.get("richness", {}).get("Food", defaults.get("base_food_richness", 0))),
         base_mounts_richness=details.get("base_mounts_richness", details.get("richness", {}).get("Mounts", defaults.get("base_mounts_richness", 0))),
@@ -1124,7 +1257,64 @@ def province_detail(province_id):
         building_upkeep=round_dict_values(building_effects.get("upkeep")),
         building_costs=round_dict_values(building_effects.get("build_cost")),
         units=details.get("units") if isinstance(details.get("units"), list) else defaults["units"],
+        is_owner=is_owner,
+        building_options=building_names,
+        all_provinces=all_provinces,
+        resource_names=defaults.get("resources", []),
+        duplicate_commands=duplicate_commands,
+        province_commands=province_commands,
     )
+
+@map_routes.route("/province/<province_id>/commands", methods=["POST"])
+def province_queue_command(province_id):
+    if not g.user:
+        abort(403)
+    details = mongo.db.province_details.find_one({"id": province_id}) or {}
+    house = mongo.db.houses.find_one({"name": details.get("house", "")}, {"_id": 0}) if details.get("house") else None
+    if not house or house.get("owner_id") != g.user.get("id"):
+        abort(403)
+    command_type = request.form.get("command_type")
+    if not command_type:
+        flash("Command type is required.")
+        return redirect(url_for("map_routes.province_detail", province_id=province_id))
+
+    payload = {}
+    if command_type == "set_tax_rate":
+        tax_rate = parse_tax_rate(request.form.get("tax_rate"))
+        payload["tax_rate"] = tax_rate
+    elif command_type == "trade_route":
+        trade_to_id = request.form.get("trade_to_id")
+        resource = request.form.get("resource")
+        amount = get_int(request.form.get("amount"), 0)
+        if not trade_to_id or not resource or amount <= 0:
+            flash("Trade route requires a destination, resource, and amount.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        payload.update({"to_id": trade_to_id, "resource": resource, "amount": amount})
+    elif command_type in ("build_start", "build_upgrade", "build_dismantle"):
+        building_name = request.form.get("building_name")
+        if not building_name:
+            flash("Building name is required for this command.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        payload["building_name"] = building_name
+    else:
+        flash("Unknown command type.")
+        return redirect(url_for("map_routes.province_detail", province_id=province_id))
+
+    mongo.db.house_commands.insert_one(
+        {
+            "house_id": house.get("id"),
+            "house_name": house.get("name"),
+            "owner_id": g.user.get("id"),
+            "owner_name": g.user.get("name"),
+            "command_type": command_type,
+            "province_id": province_id,
+            "payload": payload,
+            "status": "queued",
+            "created_at": datetime.datetime.utcnow(),
+        }
+    )
+    flash("Command queued.")
+    return redirect(url_for("map_routes.province_detail", province_id=province_id))
 
 @map_routes.route("/api/province-details")
 def province_details_api():
@@ -1384,6 +1574,12 @@ def house_detail(house_id):
     if not house:
         abort(404)
     house["crest_display_url"] = get_house_crest_url(house)
+    overlord = None
+    if house.get("overlord_id"):
+        overlord = mongo.db.houses.find_one({"id": house.get("overlord_id")}, {"_id": 0})
+    owner = None
+    if house.get("owner_id"):
+        owner = mongo.db.players.find_one({"id": house.get("owner_id")}, {"_id": 0})
     capital = None
     if house.get("capital_province_id"):
         map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
@@ -1436,7 +1632,17 @@ def house_detail(house_id):
             )
         provinces.append({"id": pid, "name": province_name, "resources": resources})
     provinces.sort(key=lambda item: item.get("name", item.get("id", "")))
-    return render_template("house_detail.html", house=house, provinces=provinces, capital=capital)
+    subjects = list(mongo.db.houses.find({"overlord_id": house.get("id")}, {"_id": 0, "id": 1, "name": 1}))
+    subjects.sort(key=lambda item: item.get("name", item.get("id", "")))
+    return render_template(
+        "house_detail.html",
+        house=house,
+        provinces=provinces,
+        capital=capital,
+        overlord=overlord,
+        subjects=subjects,
+        owner=owner,
+    )
 
 @map_routes.route("/houses/new", methods=["GET", "POST"])
 def house_new():
@@ -1461,6 +1667,9 @@ def house_new():
                     "color": color,
                     "crest_url": crest_url,
                     "crest_key": crest_key,
+                    "treasury": 0,
+                    "overlord_id": None,
+                    "owner_id": None,
                 }
             },
             upsert=True,
@@ -1482,6 +1691,10 @@ def house_edit(house_id):
         crest_url = crest_result.get("url") if crest_result else house.get("crest_url")
         crest_key = crest_result.get("key") if crest_result else house.get("crest_key")
         capital_id = request.form.get("capital_province_id", "").strip() or None
+        overlord_id = request.form.get("overlord_id", "").strip() or None
+        if overlord_id == house_id:
+            overlord_id = None
+        owner_id = request.form.get("owner_id", "").strip() or None
         mongo.db.houses.update_one(
             {"id": house_id},
             {
@@ -1491,14 +1704,21 @@ def house_edit(house_id):
                     "crest_url": crest_url,
                     "crest_key": crest_key,
                     "capital_province_id": capital_id,
+                    "overlord_id": overlord_id,
+                    "owner_id": owner_id,
                 }
             },
         )
         return redirect(url_for("map_routes.house_detail", house_id=house_id))
     controlled = list(mongo.db.province_details.find({"house": house.get("name", "")}, {"_id": 0, "id": 1, "name": 1}))
     controlled.sort(key=lambda item: item.get("name", item.get("id", "")))
+    houses = list(mongo.db.houses.find({}, {"_id": 0, "id": 1, "name": 1}))
+    houses = [item for item in houses if item.get("id") and item.get("id") != house_id]
+    houses.sort(key=lambda item: item.get("name", item.get("id", "")))
+    players = list(mongo.db.players.find({}, {"_id": 0, "id": 1, "name": 1}))
+    players.sort(key=lambda item: item.get("name", item.get("id", "")))
     house["crest_display_url"] = get_house_crest_url(house)
-    return render_template("house_edit.html", house=house, controlled_provinces=controlled)
+    return render_template("house_edit.html", house=house, controlled_provinces=controlled, houses=houses, players=players)
 
 @map_routes.route("/admin/provinces/assign-temperature", methods=["GET", "POST"])
 def assign_province_temperatures():
@@ -1586,6 +1806,11 @@ def tick_province_resources():
     updated = 0
     all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
     map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
+    trade_prosperity_totals = trade_doc.get("prosperity_totals", {}) if isinstance(trade_doc, dict) else {}
+    trade_totals_map = trade_doc.get("totals", {}) if isinstance(trade_doc, dict) else {}
+    trade_money_costs = trade_doc.get("money_costs", {}) if isinstance(trade_doc, dict) else {}
+    trade_money_transfers = trade_doc.get("money_transfers", {}) if isinstance(trade_doc, dict) else {}
     sea_map = {doc.get("id"): doc.get("is_sea", False) for doc in all_details if doc.get("id")}
     house_caps = {
         house.get("name"): house.get("capital_province_id")
@@ -1657,12 +1882,34 @@ def tick_province_resources():
         distance_to_capital = find_province_distance(map_doc, pid, capital_id, sea_map) if capital_id else 0
         stability_value = calculate_stability(details, distance_to_capital, net)
         prosperity_gain = calculate_prosperity_gain_per_tick(details, stability_value, resource_flows, next_stockpiles)
+        trade_bonus = 0
+        if isinstance(trade_prosperity_totals, dict):
+            try:
+                trade_bonus = float(trade_prosperity_totals.get(pid, 0))
+            except (TypeError, ValueError):
+                trade_bonus = 0
+        prosperity_gain += trade_bonus
         current_prosperity = details.get("prosperity", 0)
         try:
             current_prosperity = float(current_prosperity)
         except (TypeError, ValueError):
             current_prosperity = 0
         next_prosperity = current_prosperity + prosperity_gain
+        province_trade_totals = trade_totals_map.get(pid, {}) if isinstance(trade_totals_map, dict) else {}
+        tax_base = calculate_tax_base(details, province_trade_totals)
+        money_cost = 0
+        if isinstance(trade_money_costs, dict):
+            try:
+                money_cost = float(trade_money_costs.get(pid, 0))
+            except (TypeError, ValueError):
+                money_cost = 0
+        money_transfer = 0
+        if isinstance(trade_money_transfers, dict):
+            try:
+                money_transfer = float(trade_money_transfers.get(pid, 0))
+            except (TypeError, ValueError):
+                money_transfer = 0
+        tax_base_remaining = tax_base - money_cost + money_transfer
         mongo.db.province_details.update_one(
             {"id": pid},
             {
@@ -1672,6 +1919,8 @@ def tick_province_resources():
                     "population_change": int(round(net_population_change)),
                     "prosperity": next_prosperity,
                     "prosperity_gain_per_tick": prosperity_gain,
+                    "tax_base": tax_base,
+                    "tax_base_remaining": tax_base_remaining,
                 }
             },
             upsert=True,
@@ -1683,83 +1932,341 @@ def tick_province_resources():
     )
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
-def calculate_trade_routes():
+def calculate_trade_routes(map_doc, provinces):
     defaults = load_schema_defaults()
-    provinces = list(mongo.db.province_details.find({}, {"_id": 0}))
+    rules = load_trade_rules()
+    prices_doc = load_trade_prices()
+    base_prices = prices_doc.get("prices", {}) if isinstance(prices_doc, dict) else {}
     resources = defaults.get("resources", [])
     if not isinstance(resources, list):
         resources = []
 
-    supply = {res: [] for res in resources}
-    demand = {res: [] for res in resources}
+    dist_exp = float(rules.get("dist_exp", 2))
+    dist_floor = float(rules.get("dist_floor", 1))
+    net_price_slope = float(rules.get("net_price_slope", 0.05))
+    stockpile_price_slope = float(rules.get("stockpile_price_slope", 0.02))
+    min_price = float(rules.get("min_price", 1))
+    max_price = float(rules.get("max_price", 1000))
+    stockpile_demand_multiplier = float(rules.get("stockpile_demand_multiplier", 3))
+    mounts_cost_per_unit = float(rules.get("mounts_cost_per_unit", 0.1))
+    money_cost_per_unit = float(rules.get("money_cost_per_unit", 1))
+    trade_chunk_pct = float(rules.get("trade_chunk_pct", 0.05))
+    min_trade_amount = int(round(float(rules.get("min_trade_amount", 1))))
+    prosperity_price_multiplier = float(rules.get("prosperity_price_multiplier", 0.001))
+    siphon_max = float(rules.get("siphon_max", 0.7))
+    siphon_log_scale = float(rules.get("siphon_log_scale", 1))
 
+    sea_map = {p.get("id"): p.get("is_sea", False) for p in provinces if p.get("id")}
+    adjacency = build_province_adjacency(map_doc)
+    distance_map = build_weighted_distances(adjacency, sea_map)
+
+    local_net_by_province = {}
+    stockpiles_by_province = {}
     for details in provinces:
         pid = details.get("id")
         if not pid:
             continue
         building_effects = calculate_building_effects(details)
         resource_flows = calculate_resource_flows(details, building_effects)
-        local_net = resource_flows.get("local_net_production", {})
-        stockpiles = details.get("stockpiles") if isinstance(details.get("stockpiles"), dict) else {}
-        for resource in resources:
-            amount = local_net.get(resource, 0)
-            try:
-                amount = float(amount)
-            except (TypeError, ValueError):
-                amount = 0
-            stock_val = stockpiles.get(resource, 0)
-            try:
-                stock_val = float(stock_val)
-            except (TypeError, ValueError):
-                stock_val = 0
-            stock_deficit = abs(stock_val) if stock_val < 0 else 0
-            if amount > 0:
-                supply[resource].append({"id": pid, "available": amount})
-            if amount < 0 or stock_deficit > 0:
-                demand[resource].append({"id": pid, "need": max(0, -amount) + stock_deficit})
+        local_net_by_province[pid] = resource_flows.get("local_net_production", {})
+        stockpiles_by_province[pid] = details.get("stockpiles") if isinstance(details.get("stockpiles"), dict) else {}
 
     trades = []
     trade_totals = {}
-    for resource in resources:
-        supply_list = supply.get(resource, [])
-        demand_list = demand.get(resource, [])
-        s_idx = 0
-        d_idx = 0
-        while s_idx < len(supply_list) and d_idx < len(demand_list):
-            supplier = supply_list[s_idx]
-            consumer = demand_list[d_idx]
-            shipped = min(supplier["available"], consumer["need"])
-            if shipped <= 0:
-                break
-            trades.append(
-                {
-                    "resource": resource,
-                    "from": supplier["id"],
-                    "to": consumer["id"],
-                    "amount": shipped,
-                }
-            )
-            trade_totals.setdefault(supplier["id"], {}).setdefault(resource, 0)
-            trade_totals.setdefault(consumer["id"], {}).setdefault(resource, 0)
-            trade_totals[supplier["id"]][resource] -= shipped
-            trade_totals[consumer["id"]][resource] += shipped
-            supplier["available"] -= shipped
-            consumer["need"] -= shipped
-            if supplier["available"] <= 0:
-                s_idx += 1
-            if consumer["need"] <= 0:
-                d_idx += 1
+    prosperity_totals = {}
+    money_costs = {}
+    money_transfers = {}
+    debug = {
+        "iterations": 0,
+        "trades": 0,
+        "stops": [],
+        "max_buyer_price": None,
+        "min_seller_price": None,
+        "max_shipping_cost": 0,
+        "resources": {},
+        "layers": [],
+    }
 
-    return trades, trade_totals
+    def get_base_price(resource):
+        return float(base_prices.get(resource, 10))
+
+    def compute_local_price(pid, resource, local_net, stockpile):
+        base_price = get_base_price(resource)
+        price = base_price - (local_net * net_price_slope) - (stockpile * stockpile_price_slope)
+        return clamp(price, min_price, max_price)
+
+    resource_order = [res for res in resources if res != "Mounts"] + (["Mounts"] if "Mounts" in resources else [])
+
+    def run_layer(layer_name, province_ids):
+        layer_stats = {"name": layer_name, "resources": {}}
+        for resource in resource_order:
+            debug["resources"].setdefault(
+                resource,
+                {
+                    "iterations": 0,
+                    "trades": 0,
+                    "stop_reason": None,
+                    "max_buyer_price": None,
+                    "min_seller_price": None,
+                    "max_shipping_cost": 0,
+                },
+            )
+            layer_stats["resources"][resource] = {"iterations": 0, "trades": 0, "stop_reason": None}
+            while True:
+                price_by_province = {}
+                demand_by_province = {}
+                supply_by_province = {}
+
+                for pid in province_ids:
+                    local_net = local_net_by_province.get(pid, {})
+                    trade_delta = trade_totals.get(pid, {}).get(resource, 0) if isinstance(trade_totals.get(pid), dict) else 0
+                    local_val = float(local_net.get(resource, 0) or 0) + float(trade_delta or 0)
+                    stock_val = float(stockpiles_by_province.get(pid, {}).get(resource, 0) or 0)
+                    demand = max(0, -local_val) + max(0, -stock_val) * stockpile_demand_multiplier
+                    supply = max(0, local_val) + max(0, stock_val)
+                    price_by_province[pid] = compute_local_price(pid, resource, local_val, stock_val)
+                    demand_by_province[pid] = demand
+                    supply_by_province[pid] = supply
+
+                buyer_id = None
+                buyer_price = None
+                for pid, demand in demand_by_province.items():
+                    if demand <= 0:
+                        continue
+                    price = price_by_province.get(pid)
+                    if buyer_price is None or price > buyer_price:
+                        buyer_id = pid
+                        buyer_price = price
+
+                seller_id = None
+                seller_price = None
+                for pid, supply in supply_by_province.items():
+                    if supply <= 0:
+                        continue
+                    price = price_by_province.get(pid)
+                    if seller_price is None or price < seller_price:
+                        seller_id = pid
+                        seller_price = price
+
+                if buyer_id is None or seller_id is None:
+                    debug["stops"].append({"resource": resource, "reason": "no_buyer_or_seller", "layer": layer_name})
+                    debug["resources"][resource]["stop_reason"] = "no_buyer_or_seller"
+                    layer_stats["resources"][resource]["stop_reason"] = "no_buyer_or_seller"
+                    break
+
+                path = build_shortest_path(adjacency, seller_id, buyer_id, sea_map)
+                if not path:
+                    debug["stops"].append({"resource": resource, "reason": "no_path", "layer": layer_name})
+                    debug["resources"][resource]["stop_reason"] = "no_path"
+                    layer_stats["resources"][resource]["stop_reason"] = "no_path"
+                    break
+
+                land_edges = 0
+                sea_edges = 0
+                for idx in range(len(path) - 1):
+                    a = path[idx]
+                    b = path[idx + 1]
+                    if not sea_map.get(a, False) and not sea_map.get(b, False):
+                        land_edges += 1
+                    else:
+                        sea_edges += 1
+
+                mounts_trade_delta = trade_totals.get(buyer_id, {}).get("Mounts", 0) if isinstance(trade_totals.get(buyer_id), dict) else 0
+                mounts_price = compute_local_price(
+                    buyer_id,
+                    "Mounts",
+                    float(local_net_by_province.get(buyer_id, {}).get("Mounts", 0) or 0) + float(mounts_trade_delta or 0),
+                    float(stockpiles_by_province.get(buyer_id, {}).get("Mounts", 0) or 0),
+                )
+                land_cost_value = 0
+                if resource != "Mounts":
+                    land_cost_value = land_edges * mounts_cost_per_unit * mounts_price
+                sea_cost_value = sea_edges * money_cost_per_unit
+                shipping_cost_value = land_cost_value + sea_cost_value
+                debug["max_shipping_cost"] = max(debug["max_shipping_cost"], shipping_cost_value)
+                debug["resources"][resource]["max_shipping_cost"] = max(
+                    debug["resources"][resource]["max_shipping_cost"],
+                    shipping_cost_value,
+                )
+
+                if buyer_price - shipping_cost_value <= seller_price:
+                    debug["stops"].append({"resource": resource, "reason": "price_gap_too_small", "layer": layer_name})
+                    debug["resources"][resource]["stop_reason"] = "price_gap_too_small"
+                    layer_stats["resources"][resource]["stop_reason"] = "price_gap_too_small"
+                    break
+
+                demand = demand_by_province.get(buyer_id, 0)
+                supply = supply_by_province.get(seller_id, 0)
+                trade_amount = max(min_trade_amount, int(round(min(demand, supply) * trade_chunk_pct)))
+                if trade_amount <= 0:
+                    debug["stops"].append({"resource": resource, "reason": "trade_amount_zero", "layer": layer_name})
+                    debug["resources"][resource]["stop_reason"] = "trade_amount_zero"
+                    layer_stats["resources"][resource]["stop_reason"] = "trade_amount_zero"
+                    break
+
+                payment_per_unit = buyer_price - shipping_cost_value
+                if payment_per_unit < seller_price:
+                    debug["stops"].append({"resource": resource, "reason": "payment_below_seller", "layer": layer_name})
+                    debug["resources"][resource]["stop_reason"] = "payment_below_seller"
+                    layer_stats["resources"][resource]["stop_reason"] = "payment_below_seller"
+                    break
+
+                if resource != "Mounts" and land_edges > 0:
+                    trade_totals.setdefault(buyer_id, {}).setdefault("Mounts", 0)
+                    trade_totals[buyer_id]["Mounts"] -= trade_amount * mounts_cost_per_unit * land_edges
+
+                money_cost = trade_amount * sea_edges * money_cost_per_unit
+                if money_cost > 0:
+                    money_costs[buyer_id] = money_costs.get(buyer_id, 0) + money_cost
+
+                payment_total = payment_per_unit * trade_amount
+                money_transfers[buyer_id] = money_transfers.get(buyer_id, 0) - payment_total
+                money_transfers[seller_id] = money_transfers.get(seller_id, 0) + payment_total
+
+                route_key = (resource, seller_id, buyer_id)
+                existing = next((item for item in trades if (item.get("resource"), item.get("from"), item.get("to")) == route_key), None)
+                deal = {
+                    "amount": trade_amount,
+                    "payment_per_unit": payment_per_unit,
+                    "payment_total": payment_total,
+                    "shipping_cost_value": shipping_cost_value,
+                    "money_cost": money_cost,
+                }
+                if existing:
+                    existing["amount"] += trade_amount
+                    existing["payment_total"] += payment_total
+                    existing["shipping_cost_total"] += shipping_cost_value
+                    existing["money_cost_total"] += money_cost
+                    if existing["amount"] > 0:
+                        existing["payment_per_unit"] = existing["payment_total"] / existing["amount"]
+                    existing["deals"].append(deal)
+                else:
+                    trades.append(
+                        {
+                            "resource": resource,
+                            "from": seller_id,
+                            "to": buyer_id,
+                            "amount": trade_amount,
+                            "path": path,
+                            "land_edges": land_edges,
+                            "sea_edges": sea_edges,
+                            "payment_per_unit": payment_per_unit,
+                            "payment_total": payment_total,
+                            "shipping_cost_total": shipping_cost_value,
+                            "money_cost_total": money_cost,
+                            "deals": [deal],
+                        }
+                    )
+                debug["iterations"] += 1
+                debug["trades"] += 1
+                debug["resources"][resource]["iterations"] += 1
+                debug["resources"][resource]["trades"] += 1
+                layer_stats["resources"][resource]["iterations"] += 1
+                layer_stats["resources"][resource]["trades"] += 1
+                debug["max_buyer_price"] = buyer_price if debug["max_buyer_price"] is None else max(debug["max_buyer_price"], buyer_price)
+                debug["min_seller_price"] = seller_price if debug["min_seller_price"] is None else min(debug["min_seller_price"], seller_price)
+                debug["resources"][resource]["max_buyer_price"] = (
+                    buyer_price
+                    if debug["resources"][resource]["max_buyer_price"] is None
+                    else max(debug["resources"][resource]["max_buyer_price"], buyer_price)
+                )
+                debug["resources"][resource]["min_seller_price"] = (
+                    seller_price
+                    if debug["resources"][resource]["min_seller_price"] is None
+                    else min(debug["resources"][resource]["min_seller_price"], seller_price)
+                )
+
+                trade_totals.setdefault(seller_id, {}).setdefault(resource, 0)
+                trade_totals.setdefault(buyer_id, {}).setdefault(resource, 0)
+                trade_totals[seller_id][resource] -= trade_amount
+                trade_totals[buyer_id][resource] += trade_amount
+
+                prosperity_gain = payment_total * prosperity_price_multiplier
+                if prosperity_gain > 0:
+                    hops = max(1, len(path) - 1)
+                    siphon_fraction = siphon_max * (1 - (1 + hops) ** (-siphon_log_scale))
+                    siphon_total = prosperity_gain * siphon_fraction
+                    remaining = prosperity_gain - siphon_total
+                    prosperity_totals[seller_id] = prosperity_totals.get(seller_id, 0) + (remaining / 2)
+                    prosperity_totals[buyer_id] = prosperity_totals.get(buyer_id, 0) + (remaining / 2)
+                    siphon_nodes = [pid for pid in path[1:-1] if not sea_map.get(pid, False)]
+                    if siphon_nodes:
+                        per_node = siphon_total / len(siphon_nodes)
+                        for pid in siphon_nodes:
+                            prosperity_totals[pid] = prosperity_totals.get(pid, 0) + per_node
+
+        debug["layers"].append(layer_stats)
+
+    houses = list(mongo.db.houses.find({}, {"_id": 0, "id": 1, "name": 1, "overlord_id": 1}))
+    house_by_name = {house.get("name"): house for house in houses if house.get("name")}
+    house_by_id = {house.get("id"): house for house in houses if house.get("id")}
+
+    def resolve_overlord(house_id):
+        visited = set()
+        current = house_id
+        while current and current not in visited:
+            visited.add(current)
+            parent = house_by_id.get(current, {}).get("overlord_id")
+            if not parent:
+                return current
+            current = parent
+        return house_id
+
+    province_ids_all = [p.get("id") for p in provinces if p.get("id")]
+    by_house = {}
+    for details in provinces:
+        pid = details.get("id")
+        house_name = details.get("house")
+        house = house_by_name.get(house_name)
+        if not pid or not house:
+            continue
+        by_house.setdefault(house.get("id"), []).append(pid)
+
+    for house_id, house_provinces in by_house.items():
+        run_layer(f"house:{house_id}", house_provinces)
+
+    by_market = {}
+    for details in provinces:
+        pid = details.get("id")
+        if not pid:
+            continue
+        house_name = details.get("house")
+        house = house_by_name.get(house_name)
+        if house:
+            root_id = resolve_overlord(house.get("id"))
+            market_id = root_id or house.get("id")
+        else:
+            market_id = "unassigned"
+        by_market.setdefault(market_id, []).append(pid)
+
+    for market_id, market_provinces in by_market.items():
+        run_layer(f"market:{market_id}", market_provinces)
+
+    run_layer("global", province_ids_all)
+
+    return trades, trade_totals, prosperity_totals, money_costs, money_transfers, debug
 
 @map_routes.route("/admin/provinces/tick-trade", methods=["GET", "POST"])
 def tick_trade_routes():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    trades, trade_totals = calculate_trade_routes()
+    provinces = list(mongo.db.province_details.find({}, {"_id": 0}))
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    trades, trade_totals, prosperity_totals, money_costs, money_transfers, trade_debug = calculate_trade_routes(map_doc, provinces)
     mongo.db.trade_routes.update_one(
         {"name": "current"},
-        {"$set": {"name": "current", "routes": trades, "totals": trade_totals, "updated_at": datetime.datetime.utcnow()}},
+        {
+            "$set": {
+                "name": "current",
+                "routes": trades,
+                "totals": trade_totals,
+                "prosperity_totals": prosperity_totals,
+                "money_costs": money_costs,
+                "money_transfers": money_transfers,
+                "debug": trade_debug,
+                "updated_at": datetime.datetime.utcnow(),
+            }
+        },
         upsert=True,
     )
     flash(f"Trade tick complete: {len(trades)} routes across {len(trade_totals)} provinces.")
@@ -1812,6 +2319,89 @@ def tick_migration_routes():
             f"max distance {migration_debug.get('max_distance', 0)}."
         )
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
+
+@map_routes.route("/admin/trade-routes")
+def trade_routes_overview():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
+    auto_routes = trade_doc.get("routes", []) if isinstance(trade_doc.get("routes"), list) else []
+    trade_debug = trade_doc.get("debug") if isinstance(trade_doc.get("debug"), dict) else None
+    player_routes = list(mongo.db.player_trade_routes.find({}, {"_id": 0})) if "player_trade_routes" in mongo.db.list_collection_names() else []
+
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    map_names = {p.get("id"): p.get("name") for p in map_doc.get("provinces", []) if isinstance(p, dict)}
+
+    def enrich(routes):
+        enriched = []
+        for route in routes:
+            if not isinstance(route, dict):
+                continue
+            enriched.append(
+                {
+                    **route,
+                    "from_name": map_names.get(route.get("from"), route.get("from")),
+                    "to_name": map_names.get(route.get("to"), route.get("to")),
+                }
+            )
+        return enriched
+
+    return render_template(
+        "trade_routes.html",
+        auto_routes=enrich(auto_routes),
+        player_routes=enrich(player_routes),
+        trade_debug=trade_debug,
+    )
+
+@map_routes.route("/commands", methods=["GET"])
+def house_commands():
+    if not g.user:
+        abort(403)
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    map_names = {p.get("id"): p.get("name") for p in map_doc.get("provinces", []) if isinstance(p, dict)}
+
+    commands = list(
+        mongo.db.house_commands.find({"owner_id": g.user.get("id")}).sort("created_at", -1)
+    )
+    for cmd in commands:
+        if cmd.get("_id"):
+            cmd["_id"] = str(cmd["_id"])
+        cmd["province_name"] = map_names.get(cmd.get("province_id"), cmd.get("province_id"))
+        cmd["detail_summary"] = json.dumps(cmd.get("payload", {}))
+        cmd["created_at"] = cmd.get("created_at").strftime("%Y-%m-%d %H:%M") if cmd.get("created_at") else ""
+
+    return render_template(
+        "house_commands.html",
+        commands=commands,
+    )
+
+@map_routes.route("/commands/<command_id>/cancel", methods=["POST"])
+def cancel_command(command_id):
+    if not g.user:
+        abort(403)
+    try:
+        command_obj_id = ObjectId(command_id)
+    except Exception:
+        abort(404)
+    command = mongo.db.house_commands.find_one({"_id": command_obj_id})
+    if not command or command.get("owner_id") != g.user.get("id"):
+        abort(403)
+    mongo.db.house_commands.delete_one({"_id": command["_id"]})
+    flash("Command cancelled.")
+    return redirect(url_for("map_routes.house_commands"))
+
+@map_routes.route("/admin/commands")
+def admin_commands():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    map_names = {p.get("id"): p.get("name") for p in map_doc.get("provinces", []) if isinstance(p, dict)}
+    commands = list(mongo.db.house_commands.find({}).sort("created_at", -1))
+    for cmd in commands:
+        cmd["province_name"] = map_names.get(cmd.get("province_id"), cmd.get("province_id"))
+        cmd["detail_summary"] = json.dumps(cmd.get("payload", {}))
+        cmd["created_at"] = cmd.get("created_at").strftime("%Y-%m-%d %H:%M") if cmd.get("created_at") else ""
+    return render_template("admin_commands.html", commands=commands)
 
 @map_routes.route("/api/map-data", methods=["GET", "POST"])
 def map_data():

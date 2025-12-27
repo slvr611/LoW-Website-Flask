@@ -1,0 +1,145 @@
+{% extends "layout.html" %}
+
+{% block title %}Trade Routes{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Trade Routes</h1>
+        {% if trade_debug %}
+        <p class="province-house">
+            Auto trade debug: {{ trade_debug.trades }} routes,
+            {{ trade_debug.iterations }} iterations,
+            max buyer price {{ trade_debug.max_buyer_price }},
+            min seller price {{ trade_debug.min_seller_price }},
+            max shipping {{ trade_debug.max_shipping_cost }}
+        </p>
+        {% if trade_debug.resources %}
+        <details class="province-accordion">
+            <summary>Resource debug</summary>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Resource</th>
+                        <th>Trades</th>
+                        <th>Iterations</th>
+                        <th>Max buyer price</th>
+                        <th>Min seller price</th>
+                        <th>Max shipping</th>
+                        <th>Stop reason</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for resource, stats in trade_debug.resources.items() %}
+                    <tr>
+                        <td>{{ resource }}</td>
+                        <td>{{ stats.trades }}</td>
+                        <td>{{ stats.iterations }}</td>
+                        <td>{{ stats.max_buyer_price }}</td>
+                        <td>{{ stats.min_seller_price }}</td>
+                        <td>{{ stats.max_shipping_cost }}</td>
+                        <td>{{ stats.stop_reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </details>
+        {% endif %}
+        {% endif %}
+    </header>
+
+    <div class="province-card">
+        <h2>Automatic Routes</h2>
+        {% if auto_routes %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Resource</th>
+                    <th>From</th>
+                    <th>To</th>
+                    <th>Amount</th>
+                    <th>Payment / unit</th>
+                    <th>Payment total</th>
+                    <th>Shipping</th>
+                    <th>Deals</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for route in auto_routes %}
+                <tr>
+                    <td>{{ route.resource }}</td>
+                    <td>{{ route.from_name }}</td>
+                    <td>{{ route.to_name }}</td>
+                    <td>{{ route.amount }}</td>
+                    <td>{{ route.payment_per_unit }}</td>
+                    <td>{{ route.payment_total }}</td>
+                    <td>{{ route.shipping_cost_total }}</td>
+                    <td>
+                        {% if route.deals %}
+                        <details>
+                            <summary>{{ route.deals | length }} deals</summary>
+                            <table class="province-resource-table">
+                                <thead>
+                                    <tr>
+                                        <th>Amount</th>
+                                        <th>Payment / unit</th>
+                                        <th>Payment total</th>
+                                        <th>Shipping</th>
+                                        <th>Money cost</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for deal in route.deals %}
+                                    <tr>
+                                        <td>{{ deal.amount }}</td>
+                                        <td>{{ deal.payment_per_unit }}</td>
+                                        <td>{{ deal.payment_total }}</td>
+                                        <td>{{ deal.shipping_cost_value }}</td>
+                                        <td>{{ deal.money_cost }}</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </details>
+                        {% else %}
+                        <span class="empty-state">None</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No automatic trade routes.</p>
+        {% endif %}
+    </div>
+
+    <div class="province-card">
+        <h2>Player Routes</h2>
+        {% if player_routes %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Resource</th>
+                    <th>From</th>
+                    <th>To</th>
+                    <th>Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for route in player_routes %}
+                <tr>
+                    <td>{{ route.resource }}</td>
+                    <td>{{ route.from_name }}</td>
+                    <td>{{ route.to_name }}</td>
+                    <td>{{ route.amount }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No player trade routes.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

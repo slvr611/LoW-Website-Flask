@@ -1,0 +1,54 @@
+{% extends "layout.html" %}
+
+{% block title %}House Commands{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>House Commands</h1>
+        <p class="province-house">Queued commands for your houses.</p>
+    </header>
+
+    <div class="province-card">
+        <h2>Your queued commands</h2>
+        {% if commands %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>House</th>
+                    <th>Command</th>
+                    <th>Province</th>
+                    <th>Details</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cmd in commands %}
+                <tr>
+                    <td>{{ cmd.house_name }}</td>
+                    <td>{{ cmd.command_type }}</td>
+                    <td>{{ cmd.province_name }}</td>
+                    <td>{{ cmd.detail_summary }}</td>
+                    <td>{{ cmd.status }}</td>
+                    <td>{{ cmd.created_at }}</td>
+                    <td>
+                        {% if cmd.status == "queued" %}
+                        <form method="post" action="{{ url_for('map_routes.cancel_command', command_id=cmd._id) }}">
+                            <button class="map-btn" type="submit">Cancel</button>
+                        </form>
+                        {% else %}
+                        <span class="empty-state">-</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No queued commands.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

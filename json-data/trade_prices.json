@@ -1,0 +1,13 @@
+{
+    "prices": {
+        "Food": 10,
+        "Wood": 10,
+        "Stone": 10,
+        "Mounts": 10,
+        "Metal Ore": 10,
+        "Precious Ore": 10,
+        "Luxuries": 10,
+        "Metal": 10,
+        "Tools": 10
+    }
+}

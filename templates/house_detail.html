@@ -18,6 +18,12 @@
             <a class="map-btn" href="{{ url_for('map_routes.house_edit', house_id=house.id) }}">Edit House</a>
             {% endif %}
         </div>
+        {% if overlord %}
+        <p class="province-house">Overlord: <span><a href="{{ url_for('map_routes.house_detail', house_id=overlord.id) }}">{{ overlord.name }}</a></span></p>
+        {% endif %}
+        {% if owner %}
+        <p class="province-house">Owner: <span>{{ owner.name }}</span></p>
+        {% endif %}
     </header>
 
 {% if house.crest_display_url %}
@@ -63,6 +69,19 @@
         </div>
         {% else %}
         <p class="empty-state">No provinces assigned to this house.</p>
+        {% endif %}
+    </div>
+
+    <div class="province-card">
+        <h2>Vassals</h2>
+        {% if subjects %}
+        <ul class="province-list">
+            {% for subject in subjects %}
+            <li><a href="{{ url_for('map_routes.house_detail', house_id=subject.id) }}">{{ subject.name }}</a></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty-state">No vassals assigned.</p>
         {% endif %}
     </div>
 </section>
