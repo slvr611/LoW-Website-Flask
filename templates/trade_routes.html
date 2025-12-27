@@ -6,6 +6,39 @@
 <section class="province-page">
     <header class="province-header">
         <h1>Trade Routes</h1>
+        {% if trade_jobs %}
+        <details class="province-accordion">
+            <summary>Trade tick jobs</summary>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Started</th>
+                        <th>Finished</th>
+                        <th>Duration</th>
+                        <th>Trades</th>
+                        <th>Provinces</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for job in trade_jobs %}
+                    <tr>
+                        <td>{{ job.status }}</td>
+                        <td>{{ job.created_at or "N/A" }}</td>
+                        <td>{{ job.started_at or "N/A" }}</td>
+                        <td>{{ job.finished_at or "N/A" }}</td>
+                        <td>{{ job.duration_seconds or "N/A" }}</td>
+                        <td>{{ job.trade_count or "N/A" }}</td>
+                        <td>{{ job.province_count or "N/A" }}</td>
+                        <td>{{ job.error or "" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </details>
+        {% endif %}
         {% if trade_debug %}
         <p class="province-house">
             Auto trade debug: {{ trade_debug.trades }} routes,

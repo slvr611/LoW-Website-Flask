@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, session, redirect, url_for, g, send_from_directory, after_this_request, request, jsonify, abort, flash
+from flask import Blueprint, render_template, session, redirect, url_for, g, send_from_directory, after_this_request, request, jsonify, abort, flash, current_app
 from werkzeug.utils import secure_filename
 from pymongo import ASCENDING
 from app_core import mongo
@@ -12,6 +12,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from bson import ObjectId
 import logging
 import heapq
+import threading
 
 map_routes = Blueprint('map_routes', __name__)
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "schemas", "province_details.json")
@@ -2246,30 +2247,85 @@ def calculate_trade_routes(map_doc, provinces):
 
     return trades, trade_totals, prosperity_totals, money_costs, money_transfers, debug
 
+def run_trade_tick_job(app, job_id, requested_by=None):
+    with app.app_context():
+        start_time = datetime.datetime.utcnow()
+        mongo.db.trade_tick_jobs.update_one(
+            {"_id": job_id},
+            {"$set": {"status": "running", "started_at": start_time}},
+        )
+        try:
+            provinces = list(mongo.db.province_details.find({}, {"_id": 0}))
+            map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+            trades, trade_totals, prosperity_totals, money_costs, money_transfers, trade_debug = calculate_trade_routes(map_doc, provinces)
+            mongo.db.trade_routes.update_one(
+                {"name": "current"},
+                {
+                    "$set": {
+                        "name": "current",
+                        "routes": trades,
+                        "totals": trade_totals,
+                        "prosperity_totals": prosperity_totals,
+                        "money_costs": money_costs,
+                        "money_transfers": money_transfers,
+                        "debug": trade_debug,
+                        "updated_at": datetime.datetime.utcnow(),
+                    }
+                },
+                upsert=True,
+            )
+            finished_at = datetime.datetime.utcnow()
+            mongo.db.trade_tick_jobs.update_one(
+                {"_id": job_id},
+                {
+                    "$set": {
+                        "status": "finished",
+                        "finished_at": finished_at,
+                        "duration_seconds": (finished_at - start_time).total_seconds(),
+                        "trade_count": len(trades),
+                        "province_count": len(trade_totals),
+                        "requested_by": requested_by,
+                    }
+                },
+            )
+        except Exception as exc:
+            logging.exception("Trade tick job failed.")
+            finished_at = datetime.datetime.utcnow()
+            mongo.db.trade_tick_jobs.update_one(
+                {"_id": job_id},
+                {
+                    "$set": {
+                        "status": "failed",
+                        "finished_at": finished_at,
+                        "duration_seconds": (finished_at - start_time).total_seconds(),
+                        "error": str(exc),
+                        "requested_by": requested_by,
+                    }
+                },
+            )
+
 @map_routes.route("/admin/provinces/tick-trade", methods=["GET", "POST"])
 def tick_trade_routes():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    provinces = list(mongo.db.province_details.find({}, {"_id": 0}))
-    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
-    trades, trade_totals, prosperity_totals, money_costs, money_transfers, trade_debug = calculate_trade_routes(map_doc, provinces)
-    mongo.db.trade_routes.update_one(
-        {"name": "current"},
-        {
-            "$set": {
-                "name": "current",
-                "routes": trades,
-                "totals": trade_totals,
-                "prosperity_totals": prosperity_totals,
-                "money_costs": money_costs,
-                "money_transfers": money_transfers,
-                "debug": trade_debug,
-                "updated_at": datetime.datetime.utcnow(),
-            }
-        },
-        upsert=True,
+    running = mongo.db.trade_tick_jobs.find_one({"status": {"$in": ["queued", "running"]}})
+    if running:
+        flash("A trade tick is already running. Please wait for it to finish.")
+        return redirect(request.referrer or url_for("map_routes.map_viewer"))
+    job_doc = {
+        "status": "queued",
+        "created_at": datetime.datetime.utcnow(),
+        "requested_by": g.user.get("id"),
+    }
+    job_result = mongo.db.trade_tick_jobs.insert_one(job_doc)
+    app = current_app._get_current_object()
+    thread = threading.Thread(
+        target=run_trade_tick_job,
+        args=(app, job_result.inserted_id, g.user.get("id")),
+        daemon=True,
     )
-    flash(f"Trade tick complete: {len(trades)} routes across {len(trade_totals)} provinces.")
+    thread.start()
+    flash("Trade tick started in the background. Check the Trade Routes page for status.")
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 @map_routes.route("/admin/provinces/tick-migration", methods=["GET", "POST"])
@@ -2328,6 +2384,13 @@ def trade_routes_overview():
     auto_routes = trade_doc.get("routes", []) if isinstance(trade_doc.get("routes"), list) else []
     trade_debug = trade_doc.get("debug") if isinstance(trade_doc.get("debug"), dict) else None
     player_routes = list(mongo.db.player_trade_routes.find({}, {"_id": 0})) if "player_trade_routes" in mongo.db.list_collection_names() else []
+    jobs = list(mongo.db.trade_tick_jobs.find({}).sort("created_at", -1).limit(10))
+    for job in jobs:
+        if job.get("_id"):
+            job["_id"] = str(job["_id"])
+        for key in ("created_at", "started_at", "finished_at"):
+            if job.get(key):
+                job[key] = job[key].strftime("%Y-%m-%d %H:%M:%S")
 
     map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
     map_names = {p.get("id"): p.get("name") for p in map_doc.get("provinces", []) if isinstance(p, dict)}
@@ -2351,6 +2414,7 @@ def trade_routes_overview():
         auto_routes=enrich(auto_routes),
         player_routes=enrich(player_routes),
         trade_debug=trade_debug,
+        trade_jobs=jobs,
     )
 
 @map_routes.route("/commands", methods=["GET"])
