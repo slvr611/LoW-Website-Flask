@@ -19,7 +19,9 @@
                     <th>Province</th>
                     <th>Details</th>
                     <th>Status</th>
+                    <th>Result</th>
                     <th>Created</th>
+                    <th>Processed</th>
                 </tr>
             </thead>
             <tbody>
@@ -31,7 +33,9 @@
                     <td>{{ cmd.province_name }}</td>
                     <td>{{ cmd.detail_summary }}</td>
                     <td>{{ cmd.status }}</td>
+                    <td>{{ cmd.result_message }}</td>
                     <td>{{ cmd.created_at }}</td>
+                    <td>{{ cmd.processed_at }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

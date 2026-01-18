@@ -1,0 +1,56 @@
+{% extends "layout.html" %}
+
+{% block title %}Tick Log{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Tick Log</h1>
+        <p class="province-house">Recent tick runs and their status.</p>
+    </header>
+
+    <div class="province-card">
+        {% if jobs %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Started</th>
+                    <th>Finished</th>
+                    <th>Duration</th>
+                    <th>Ticks</th>
+                    <th>Results</th>
+                    <th>Error</th>
+                    <th>View</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for job in jobs %}
+                <tr>
+                    <td>{{ job.status }}</td>
+                    <td>{{ job.created_at or "N/A" }}</td>
+                    <td>{{ job.started_at or "N/A" }}</td>
+                    <td>{{ job.finished_at or "N/A" }}</td>
+                    <td>{{ job.duration_seconds or "N/A" }}</td>
+                    <td>{% if job.selected %}{{ job.selected | join(", ") }}{% else %}N/A{% endif %}</td>
+                    <td>{{ job.result_count }}</td>
+                    <td>{{ job.error or "" }}</td>
+                    <td>
+                        <a href="{{ url_for('map_routes.tick_manager', job_id=job._id) }}">View</a>
+                        {% if job.status in ["queued", "running"] %}
+                        <form method="post" action="{{ url_for('map_routes.tick_kill_running') }}">
+                            <button class="map-btn" type="submit">Force stop</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No ticks have been run yet.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

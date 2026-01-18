@@ -203,6 +203,72 @@ def load_trade_prices():
         return {}
     return data if isinstance(data, dict) else {}
 
+def build_player_trade_totals():
+    if "player_trade_routes" not in mongo.db.list_collection_names():
+        return {}
+    totals = {}
+    routes = mongo.db.player_trade_routes.find({}, {"_id": 0, "from": 1, "to": 1, "resource": 1, "amount": 1})
+    for route in routes:
+        if not isinstance(route, dict):
+            continue
+        from_id = route.get("from")
+        to_id = route.get("to")
+        resource = route.get("resource")
+        if not from_id or not to_id or not resource:
+            continue
+        try:
+            amount = float(route.get("amount", 0))
+        except (TypeError, ValueError):
+            amount = 0
+        if amount <= 0:
+            continue
+        totals.setdefault(from_id, {})
+        totals.setdefault(to_id, {})
+        totals[from_id][resource] = totals[from_id].get(resource, 0) - amount
+        totals[to_id][resource] = totals[to_id].get(resource, 0) + amount
+    return totals
+
+def build_player_trade_routes():
+    if "player_trade_routes" not in mongo.db.list_collection_names():
+        return []
+    return list(
+        mongo.db.player_trade_routes.find(
+            {},
+            {"_id": 0, "from": 1, "to": 1, "resource": 1, "amount": 1},
+        )
+    )
+
+def compute_route_net_for_resource(province_id, routes, resource_name):
+    net = 0
+    for route in routes or []:
+        if not isinstance(route, dict):
+            continue
+        if route.get("resource") != resource_name:
+            continue
+        try:
+            amount = float(route.get("amount", 0))
+        except (TypeError, ValueError):
+            amount = 0
+        if amount <= 0:
+            continue
+        if route.get("to") == province_id:
+            net += amount
+        if route.get("from") == province_id:
+            net -= amount
+    return net
+
+def combine_trade_totals(auto_totals, player_totals):
+    combined = {}
+    for source in (auto_totals, player_totals):
+        if not isinstance(source, dict):
+            continue
+        for pid, resources in source.items():
+            if not isinstance(resources, dict):
+                continue
+            combined.setdefault(pid, {})
+            merge_resource_totals(combined[pid], resources)
+    return combined
+
 def parse_tax_rate(value):
     if value is None:
         return 25
@@ -408,6 +474,8 @@ def calculate_stability(details, distance_to_capital=0, total_net_map=None):
     return int(round(clamp(stability, -100, 100)))
 
 def calculate_population_growth(details):
+    if details.get("is_sea"):
+        return 0
     population = details.get("population", 0)
     try:
         population = float(population)
@@ -430,6 +498,8 @@ def calculate_population_growth(details):
     return base_growth + s_curve_growth
 
 def calculate_population_change(details):
+    if details.get("is_sea"):
+        return 0
     if "population_change" in details:
         try:
             return float(details.get("population_change") or 0)
@@ -475,6 +545,8 @@ def calculate_tax_base(details, trade_totals=None):
     return int(round((weighted_population * prosperity_multiplier) + trade_impact))
 
 def calculate_migration_attraction(details):
+    if details.get("is_sea"):
+        return 0
     prosperity = details.get("prosperity", 0)
     try:
         prosperity = float(prosperity)
@@ -929,6 +1001,7 @@ def calculate_migration_routes(map_doc, provinces):
             pop_val = 0
         if sea_map.get(pid):
             pop_val = 0
+            attraction[pid] = 0
         population[pid] = pop_val
 
     routes = []
@@ -945,7 +1018,7 @@ def calculate_migration_routes(map_doc, provinces):
         "max_avg_pop": 0,
         "max_distance": 0,
     }
-    ids = [pid for pid in population.keys()]
+    ids = [pid for pid in population.keys() if not sea_map.get(pid)]
     for idx, pid in enumerate(ids):
         for other in ids[idx + 1:]:
             dist = distance_map.get(pid, {}).get(other)
@@ -1077,17 +1150,36 @@ def province_detail(province_id):
     total_net_map = resource_flows.get("total_net_production", {})
     trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
     trade_totals = trade_doc.get("totals", {})
-    if isinstance(trade_totals, dict) and province_id in trade_totals:
-        province_trade = trade_totals.get(province_id, {})
+    player_trade_totals = build_player_trade_totals()
+    combined_trade_totals = combine_trade_totals(trade_totals, player_trade_totals)
+    player_trade_routes_all = build_player_trade_routes()
+    if isinstance(combined_trade_totals, dict) and province_id in combined_trade_totals:
+        province_trade = combined_trade_totals.get(province_id, {})
         if isinstance(province_trade, dict):
-            trade_map = {**trade_map, **province_trade}
+            trade_map = trade_map.copy()
             total_net_map = total_net_map.copy()
-            for resource, delta in province_trade.items():
-                try:
-                    delta_val = float(delta)
-                except (TypeError, ValueError):
-                    delta_val = 0
-                total_net_map[resource] = total_net_map.get(resource, 0) + delta_val
+            merge_resource_totals(trade_map, province_trade)
+            merge_resource_totals(total_net_map, province_trade)
+
+    auto_routes = trade_doc.get("routes", []) if isinstance(trade_doc, dict) else []
+    mounts_route_net = compute_route_net_for_resource(province_id, auto_routes, "Mounts")
+    mounts_route_net += compute_route_net_for_resource(province_id, player_trade_routes_all, "Mounts")
+    mounts_trade_total = 0
+    if isinstance(combined_trade_totals, dict):
+        try:
+            mounts_trade_total = float(combined_trade_totals.get(province_id, {}).get("Mounts", 0))
+        except (TypeError, ValueError):
+            mounts_trade_total = 0
+    mounts_trade_upkeep = max(0, mounts_route_net - mounts_trade_total)
+    if mounts_trade_upkeep > 0:
+        consumption_map = consumption_map.copy()
+        local_net_map = local_net_map.copy()
+        consumption_map["Mounts"] = consumption_map.get("Mounts", 0) + mounts_trade_upkeep
+        local_net_map["Mounts"] = production_map.get("Mounts", 0) - consumption_map.get("Mounts", 0)
+    trade_map = trade_map.copy()
+    trade_map["Mounts"] = mounts_route_net
+    total_net_map = total_net_map.copy()
+    total_net_map["Mounts"] = local_net_map.get("Mounts", 0) + trade_map.get("Mounts", 0)
     stockpiles_map = details.get("stockpiles") if isinstance(details.get("stockpiles"), dict) else {}
     resources = []
     for name in resource_names:
@@ -1127,8 +1219,40 @@ def province_detail(province_id):
                         "from_name": province_names.get(route.get("from"), route.get("from")),
                         "to_name": province_names.get(route.get("to"), route.get("to")),
                         "direction": "exports" if route.get("from") == province_id else "imports",
+                        "source": "automatic",
                     }
                 )
+
+    player_routes = list(
+        mongo.db.player_trade_routes.find(
+            {"$or": [{"from": province_id}, {"to": province_id}]},
+            {"_id": 1, "from": 1, "to": 1, "resource": 1, "amount": 1, "owner_id": 1},
+        )
+    ) if "player_trade_routes" in mongo.db.list_collection_names() else []
+    for route in player_routes:
+        if not isinstance(route, dict):
+            continue
+        route_id = route.get("_id")
+        if route_id:
+            route_id = str(route_id)
+        try:
+            route_amount = int(round(float(route.get("amount", 0))))
+        except (TypeError, ValueError):
+            route_amount = 0
+        trade_routes.append(
+            {
+                "resource": route.get("resource"),
+                "from": route.get("from"),
+                "to": route.get("to"),
+                "amount": route_amount,
+                "from_name": province_names.get(route.get("from"), route.get("from")),
+                "to_name": province_names.get(route.get("to"), route.get("to")),
+                "direction": "exports" if route.get("from") == province_id else "imports",
+                "source": "player",
+                "route_id": route_id,
+                "owner_id": route.get("owner_id"),
+            }
+        )
 
     migration_doc = mongo.db.migration_routes.find_one({"name": "current"}) or {}
     migration_routes = []
@@ -1177,7 +1301,7 @@ def province_detail(province_id):
         except (TypeError, ValueError):
             trade_bonus = 0
     prosperity_delta += trade_bonus
-    province_trade_totals = trade_totals.get(province_id, {}) if isinstance(trade_totals, dict) else {}
+    province_trade_totals = combined_trade_totals.get(province_id, {}) if isinstance(combined_trade_totals, dict) else {}
     tax_base_value = calculate_tax_base(details, province_trade_totals)
     tax_base_remaining = details.get("tax_base_remaining", tax_base_value)
     tax_rate_value = parse_tax_rate(details.get("tax_rate", defaults["tax_rate"]))
@@ -1205,8 +1329,15 @@ def province_detail(province_id):
         for cmd in province_commands:
             cmd["detail_summary"] = json.dumps(cmd.get("payload", {}))
             cmd["created_at"] = cmd.get("created_at").strftime("%Y-%m-%d %H:%M") if cmd.get("created_at") else ""
+            cmd["result_message"] = cmd.get("result_message", "")
+            cmd["processed_at"] = cmd.get("processed_at").strftime("%Y-%m-%d %H:%M") if cmd.get("processed_at") else ""
     buildings_catalog = load_buildings()
     building_names = sorted({b.get("name") for b in buildings_catalog if isinstance(b, dict) and b.get("name")})
+    building_catalog = [
+        {"name": item.get("name"), "class": item.get("class"), "tier": item.get("tier")}
+        for item in buildings_catalog
+        if isinstance(item, dict) and item.get("name")
+    ]
     all_provinces = [
         {"id": item.get("id"), "name": item.get("name") or item.get("id")}
         for item in map_doc.get("provinces", [])
@@ -1260,6 +1391,7 @@ def province_detail(province_id):
         units=details.get("units") if isinstance(details.get("units"), list) else defaults["units"],
         is_owner=is_owner,
         building_options=building_names,
+        building_catalog=building_catalog,
         all_provinces=all_provinces,
         resource_names=defaults.get("resources", []),
         duplicate_commands=duplicate_commands,
@@ -1291,6 +1423,21 @@ def province_queue_command(province_id):
             flash("Trade route requires a destination, resource, and amount.")
             return redirect(url_for("map_routes.province_detail", province_id=province_id))
         payload.update({"to_id": trade_to_id, "resource": resource, "amount": amount})
+    elif command_type == "trade_route_remove":
+        route_id = request.form.get("route_id")
+        if not route_id:
+            flash("Trade route selection is required.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        try:
+            route_obj_id = ObjectId(route_id)
+        except Exception:
+            flash("Invalid trade route selection.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        route = mongo.db.player_trade_routes.find_one({"_id": route_obj_id})
+        if not route or route.get("owner_id") != g.user.get("id"):
+            flash("Trade route not found.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        payload.update({"route_id": route_id})
     elif command_type in ("build_start", "build_upgrade", "build_dismantle"):
         building_name = request.form.get("building_name")
         if not building_name:
@@ -1316,6 +1463,714 @@ def province_queue_command(province_id):
     )
     flash("Command queued.")
     return redirect(url_for("map_routes.province_detail", province_id=province_id))
+
+def build_command_result(status, message):
+    return {"status": status, "message": message}
+
+def apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier):
+    command_type = command.get("command_type")
+    payload = command.get("payload") if isinstance(command.get("payload"), dict) else {}
+    province_id = command.get("province_id")
+    if not province_id:
+        return build_command_result("failed", "Missing province id.")
+    if province_ids and province_id not in province_ids:
+        return build_command_result("failed", "Province not found on map.")
+    details = mongo.db.province_details.find_one({"id": province_id}) or {}
+    if not details:
+        return build_command_result("failed", "Province details not found.")
+    house_name = command.get("house_name")
+    if house_name and details.get("house") and details.get("house") != house_name:
+        return build_command_result("failed", "House no longer controls the province.")
+
+    if command_type == "set_tax_rate":
+        tax_rate = parse_tax_rate(payload.get("tax_rate"))
+        tax_rate = int(round(clamp(tax_rate, 0, 100)))
+        mongo.db.province_details.update_one(
+            {"id": province_id},
+            {"$set": {"tax_rate": tax_rate}},
+            upsert=True,
+        )
+        return build_command_result("completed", f"Tax rate set to {tax_rate}%.")
+
+    if command_type == "trade_route":
+        to_id = payload.get("to_id")
+        resource = payload.get("resource")
+        amount = get_int(payload.get("amount"), 0)
+        if not to_id or not resource or amount <= 0:
+            return build_command_result("failed", "Trade route payload missing destination, resource, or amount.")
+        if to_id == province_id:
+            return build_command_result("failed", "Trade route destination must differ from origin.")
+        if province_ids and to_id not in province_ids:
+            return build_command_result("failed", "Trade route destination not found.")
+        if resources and resource not in resources:
+            return build_command_result("failed", "Trade route resource is not valid.")
+        mongo.db.player_trade_routes.insert_one(
+            {
+                "from": province_id,
+                "to": to_id,
+                "resource": resource,
+                "amount": amount,
+                "house_id": command.get("house_id"),
+                "house_name": command.get("house_name"),
+                "owner_id": command.get("owner_id"),
+                "owner_name": command.get("owner_name"),
+                "created_at": datetime.datetime.utcnow(),
+            }
+        )
+        return build_command_result("completed", "Trade route created.")
+
+    if command_type == "trade_route_remove":
+        route_id = payload.get("route_id")
+        if not route_id:
+            return build_command_result("failed", "Trade route selection is required.")
+        try:
+            route_obj_id = ObjectId(route_id)
+        except Exception:
+            return build_command_result("failed", "Invalid trade route selection.")
+        route = mongo.db.player_trade_routes.find_one({"_id": route_obj_id})
+        if not route:
+            return build_command_result("failed", "Trade route not found.")
+        if route.get("owner_id") != command.get("owner_id"):
+            return build_command_result("failed", "Trade route owner mismatch.")
+        if route.get("from") != province_id:
+            return build_command_result("failed", "Only the origin province may remove this route.")
+        mongo.db.player_trade_routes.delete_one({"_id": route_obj_id})
+        return build_command_result("completed", "Trade route removed.")
+
+    if command_type in ("build_start", "build_upgrade", "build_dismantle"):
+        building_name = payload.get("building_name")
+        if not building_name:
+            return build_command_result("failed", "Building name is required.")
+        if building_name not in building_by_name:
+            return build_command_result("failed", "Unknown building name.")
+        states = normalize_building_states(details)
+
+        if command_type == "build_start":
+            if any(item.get("name") == building_name for item in states):
+                return build_command_result("failed", "Building already exists in the province.")
+            states.append({"name": building_name, "status": "construction"})
+            mongo.db.province_details.update_one(
+                {"id": province_id},
+                {"$set": {"buildings_state": states, "buildings": [item["name"] for item in states]}},
+                upsert=True,
+            )
+            return build_command_result("completed", f"Construction started for {building_name}.")
+
+        if command_type == "build_upgrade":
+            entry = next((item for item in states if item.get("name") == building_name), None)
+            if not entry:
+                return build_command_result("failed", "Building not found in the province.")
+            if entry.get("status") in ("construction", "upgrading"):
+                return build_command_result("failed", "Building is already under construction or upgrading.")
+            building = building_by_name.get(building_name)
+            b_class = building.get("class")
+            tier = building.get("tier")
+            if not b_class or not isinstance(tier, (int, float)):
+                return build_command_result("failed", "Building cannot be upgraded.")
+            next_building = building_by_class_tier.get((b_class, int(tier) + 1))
+            if not next_building:
+                return build_command_result("failed", "No higher tier building is available.")
+            entry["status"] = "upgrading"
+            mongo.db.province_details.update_one(
+                {"id": province_id},
+                {"$set": {"buildings_state": states, "buildings": [item["name"] for item in states]}},
+                upsert=True,
+            )
+            return build_command_result("completed", f"Upgrade started toward {next_building.get('name', building_name)}.")
+
+        if command_type == "build_dismantle":
+            new_states = [item for item in states if item.get("name") != building_name]
+            if len(new_states) == len(states):
+                return build_command_result("failed", "Building not found in the province.")
+            mongo.db.province_details.update_one(
+                {"id": province_id},
+                {"$set": {"buildings_state": new_states, "buildings": [item["name"] for item in new_states]}},
+                upsert=True,
+            )
+            return build_command_result("completed", f"{building_name} dismantled.")
+
+    return build_command_result("failed", "Unknown command type.")
+
+def run_house_command_tick():
+    queued = list(mongo.db.house_commands.find({"status": "queued"}).sort("created_at", ASCENDING))
+    counts = {"processed": len(queued), "completed": 0, "failed": 0}
+    if not queued:
+        return counts
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    province_ids = {
+        province.get("id")
+        for province in map_doc.get("provinces", [])
+        if isinstance(province, dict) and province.get("id")
+    }
+    defaults = load_schema_defaults()
+    resources = defaults.get("resources", [])
+    if not isinstance(resources, list):
+        resources = []
+    buildings = load_buildings()
+    building_by_name, building_by_class_tier = build_building_index(buildings)
+    for command in queued:
+        processed_at = datetime.datetime.utcnow()
+        result = apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier)
+        status = result.get("status", "failed")
+        if status == "completed":
+            counts["completed"] += 1
+        else:
+            counts["failed"] += 1
+        mongo.db.house_commands.update_one(
+            {"_id": command["_id"]},
+            {
+                "$set": {
+                    "status": status,
+                    "result_message": result.get("message", ""),
+                    "processed_at": processed_at,
+                }
+            },
+        )
+    return counts
+
+def run_resource_tick():
+    defaults = load_schema_defaults()
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
+    trade_totals = trade_doc.get("totals", {}) if isinstance(trade_doc, dict) else {}
+    player_trade_totals = build_player_trade_totals()
+    combined_trade_totals = combine_trade_totals(trade_totals, player_trade_totals)
+    updated = 0
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        building_effects = calculate_building_effects(details)
+        resource_flows = calculate_resource_flows(details, building_effects)
+        net = resource_flows.get("total_net_production", {})
+        trade_for_province = combined_trade_totals.get(pid, {}) if isinstance(combined_trade_totals, dict) else {}
+        if isinstance(trade_for_province, dict):
+            for resource, delta in trade_for_province.items():
+                try:
+                    delta_val = float(delta)
+                except (TypeError, ValueError):
+                    delta_val = 0
+                net[resource] = net.get(resource, 0) + delta_val
+        stockpiles = details.get("stockpiles") if isinstance(details.get("stockpiles"), dict) else {}
+        resources = details.get("resources") if isinstance(details.get("resources"), list) else defaults.get("resources", [])
+        next_stockpiles = {}
+        for resource in resources:
+            delta = net.get(resource, 0)
+            try:
+                delta = float(delta)
+            except (TypeError, ValueError):
+                delta = 0
+            current = stockpiles.get(resource, 0)
+            try:
+                current = float(current)
+            except (TypeError, ValueError):
+                current = 0
+            next_stockpiles[resource] = current + delta
+        mongo.db.province_details.update_one(
+            {"id": pid},
+            {"$set": {"stockpiles": next_stockpiles}},
+            upsert=True,
+        )
+        updated += 1
+    return {"updated": updated}
+
+def run_prosperity_tick():
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
+    trade_prosperity_totals = trade_doc.get("prosperity_totals", {}) if isinstance(trade_doc, dict) else {}
+    trade_totals_map = trade_doc.get("totals", {}) if isinstance(trade_doc, dict) else {}
+    player_trade_totals = build_player_trade_totals()
+    combined_trade_totals = combine_trade_totals(trade_totals_map, player_trade_totals)
+    trade_money_costs = trade_doc.get("money_costs", {}) if isinstance(trade_doc, dict) else {}
+    trade_money_transfers = trade_doc.get("money_transfers", {}) if isinstance(trade_doc, dict) else {}
+    sea_map = {doc.get("id"): doc.get("is_sea", False) for doc in all_details if doc.get("id")}
+    house_caps = {
+        house.get("name"): house.get("capital_province_id")
+        for house in mongo.db.houses.find({}, {"_id": 0, "name": 1, "capital_province_id": 1})
+        if house.get("name")
+    }
+    updated = 0
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        building_effects = calculate_building_effects(details)
+        resource_flows = calculate_resource_flows(details, building_effects)
+        net = resource_flows.get("total_net_production", {})
+        trade_for_province = combined_trade_totals.get(pid, {}) if isinstance(combined_trade_totals, dict) else {}
+        if isinstance(trade_for_province, dict):
+            for resource, delta in trade_for_province.items():
+                try:
+                    delta_val = float(delta)
+                except (TypeError, ValueError):
+                    delta_val = 0
+                net[resource] = net.get(resource, 0) + delta_val
+        stockpiles = details.get("stockpiles") if isinstance(details.get("stockpiles"), dict) else {}
+        house_name = details.get("house")
+        capital_id = house_caps.get(house_name)
+        distance_to_capital = find_province_distance(map_doc, pid, capital_id, sea_map) if capital_id else 0
+        stability_value = calculate_stability(details, distance_to_capital, net)
+        prosperity_gain = calculate_prosperity_gain_per_tick(details, stability_value, resource_flows, stockpiles)
+        trade_bonus = 0
+        if isinstance(trade_prosperity_totals, dict):
+            try:
+                trade_bonus = float(trade_prosperity_totals.get(pid, 0))
+            except (TypeError, ValueError):
+                trade_bonus = 0
+        prosperity_gain += trade_bonus
+        current_prosperity = details.get("prosperity", 0)
+        try:
+            current_prosperity = float(current_prosperity)
+        except (TypeError, ValueError):
+            current_prosperity = 0
+        next_prosperity = clamp(current_prosperity + prosperity_gain, -100, 100)
+        province_trade_totals = combined_trade_totals.get(pid, {}) if isinstance(combined_trade_totals, dict) else {}
+        tax_base = calculate_tax_base(details, province_trade_totals)
+        money_cost = 0
+        if isinstance(trade_money_costs, dict):
+            try:
+                money_cost = float(trade_money_costs.get(pid, 0))
+            except (TypeError, ValueError):
+                money_cost = 0
+        money_transfer = 0
+        if isinstance(trade_money_transfers, dict):
+            try:
+                money_transfer = float(trade_money_transfers.get(pid, 0))
+            except (TypeError, ValueError):
+                money_transfer = 0
+        tax_base_remaining = tax_base - money_cost + money_transfer
+        mongo.db.province_details.update_one(
+            {"id": pid},
+            {
+                "$set": {
+                    "prosperity": next_prosperity,
+                    "prosperity_gain_per_tick": prosperity_gain,
+                    "tax_base": tax_base,
+                    "tax_base_remaining": tax_base_remaining,
+                }
+            },
+            upsert=True,
+        )
+        updated += 1
+    return {"updated": updated}
+
+def run_population_tick():
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    migration_doc = mongo.db.migration_routes.find_one({"name": "current"}) or {}
+    migration_totals = migration_doc.get("totals", {}) if isinstance(migration_doc, dict) else {}
+    updated = 0
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        is_sea = details.get("is_sea", False)
+        population = details.get("population", 0)
+        try:
+            population = float(population)
+        except (TypeError, ValueError):
+            population = 0
+        if is_sea:
+            net_population_change = -population
+            next_population = 0
+        else:
+            population_change = calculate_population_growth(details)
+            migration_change = 0
+            if isinstance(migration_totals, dict):
+                try:
+                    migration_change = float(migration_totals.get(pid, 0))
+                except (TypeError, ValueError):
+                    migration_change = 0
+            net_population_change = population_change + migration_change
+            next_population = population + net_population_change
+        mongo.db.province_details.update_one(
+            {"id": pid},
+            {
+                "$set": {
+                    "population": int(round(next_population)),
+                    "population_change": int(round(net_population_change)),
+                }
+            },
+            upsert=True,
+        )
+        updated += 1
+    return {"updated": updated}
+
+def run_building_tick():
+    buildings = load_buildings()
+    building_by_name, building_by_class_tier = build_building_index(buildings)
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    updated = 0
+    completed = 0
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        states = normalize_building_states(details)
+        changed = False
+        for entry in states:
+            status = entry.get("status")
+            if status not in ("construction", "upgrading"):
+                continue
+            building = building_by_name.get(entry.get("name"))
+            if not building:
+                continue
+            remaining = entry.get("remaining_ticks")
+            if not isinstance(remaining, (int, float)):
+                remaining = None
+            if status == "upgrading":
+                b_class = building.get("class")
+                tier = building.get("tier")
+                next_building = None
+                if b_class and isinstance(tier, (int, float)):
+                    next_building = building_by_class_tier.get((b_class, int(tier) + 1))
+                if not next_building:
+                    entry["status"] = "finished"
+                    entry.pop("remaining_ticks", None)
+                    changed = True
+                    continue
+                if remaining is None:
+                    remaining = get_int(next_building.get("building_time_ticks"), 1)
+                remaining = max(0, int(round(remaining)) - 1)
+                if remaining <= 0:
+                    entry["name"] = next_building.get("name", entry.get("name"))
+                    entry["status"] = "finished"
+                    entry.pop("remaining_ticks", None)
+                    completed += 1
+                else:
+                    entry["remaining_ticks"] = remaining
+                changed = True
+            else:
+                if remaining is None:
+                    remaining = get_int(building.get("building_time_ticks"), 1)
+                remaining = max(0, int(round(remaining)) - 1)
+                if remaining <= 0:
+                    entry["status"] = "finished"
+                    entry.pop("remaining_ticks", None)
+                    completed += 1
+                else:
+                    entry["remaining_ticks"] = remaining
+                changed = True
+        if changed:
+            mongo.db.province_details.update_one(
+                {"id": pid},
+                {"$set": {"buildings_state": states, "buildings": [item["name"] for item in states]}},
+                upsert=True,
+            )
+            updated += 1
+    return {"updated": updated, "completed": completed}
+
+def run_migration_tick():
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    migration_routes, migration_totals, migration_debug = calculate_migration_routes(map_doc, all_details)
+    mongo.db.migration_routes.update_one(
+        {"name": "current"},
+        {
+            "$set": {
+                "name": "current",
+                "routes": migration_routes,
+                "totals": migration_totals,
+                "debug": migration_debug,
+                "updated_at": datetime.datetime.utcnow(),
+            }
+        },
+        upsert=True,
+    )
+    return {"routes": len(migration_routes)}
+
+def run_trade_tick_sync(requested_by=None):
+    start_time = datetime.datetime.utcnow()
+    job_doc = {
+        "status": "running",
+        "created_at": start_time,
+        "started_at": start_time,
+        "requested_by": requested_by,
+    }
+    job_result = mongo.db.trade_tick_jobs.insert_one(job_doc)
+    try:
+        provinces = list(mongo.db.province_details.find({}, {"_id": 0}))
+        map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+        trades, trade_totals, prosperity_totals, money_costs, money_transfers, trade_debug = calculate_trade_routes(map_doc, provinces)
+        rules = load_trade_rules()
+        stored_trades, stored_debug = build_trade_storage(trades, trade_debug, rules)
+        mongo.db.trade_routes.update_one(
+            {"name": "current"},
+            {
+                "$set": {
+                    "name": "current",
+                    "routes": stored_trades,
+                    "totals": trade_totals,
+                    "prosperity_totals": prosperity_totals,
+                    "money_costs": money_costs,
+                    "money_transfers": money_transfers,
+                    "debug": stored_debug,
+                    "updated_at": datetime.datetime.utcnow(),
+                }
+            },
+            upsert=True,
+        )
+        finished_at = datetime.datetime.utcnow()
+        mongo.db.trade_tick_jobs.update_one(
+            {"_id": job_result.inserted_id},
+            {
+                "$set": {
+                    "status": "finished",
+                    "finished_at": finished_at,
+                    "duration_seconds": (finished_at - start_time).total_seconds(),
+                    "trade_count": len(trades),
+                    "province_count": len(trade_totals),
+                    "requested_by": requested_by,
+                }
+            },
+        )
+        return {"status": "complete", "message": f"{len(trades)} routes updated."}
+    except Exception as exc:
+        logging.exception("Trade tick failed.")
+        finished_at = datetime.datetime.utcnow()
+        mongo.db.trade_tick_jobs.update_one(
+            {"_id": job_result.inserted_id},
+            {
+                "$set": {
+                    "status": "failed",
+                    "finished_at": finished_at,
+                    "duration_seconds": (finished_at - start_time).total_seconds(),
+                    "error": str(exc),
+                    "requested_by": requested_by,
+                }
+            },
+        )
+        return {"status": "failed", "message": "Trade tick failed."}
+
+def run_tick_job(app, job_id, selected, requested_by=None):
+    with app.app_context():
+        start_time = datetime.datetime.utcnow()
+        mongo.db.tick_jobs.update_one(
+            {"_id": job_id},
+            {"$set": {"status": "running", "started_at": start_time}},
+        )
+        order = [
+            ("resource", "Resource Tick"),
+            ("population", "Population Tick"),
+            ("prosperity", "Prosperity Tick"),
+            ("building", "Building Tick"),
+            ("command", "Command Tick"),
+            ("trade", "Trade Tick"),
+            ("migration", "Migration Tick"),
+        ]
+        results = []
+        try:
+            for key, label in order:
+                if key not in selected:
+                    continue
+                if key == "resource":
+                    outcome = run_resource_tick()
+                    results.append({"label": label, "status": "complete", "message": f"{outcome.get('updated', 0)} provinces updated."})
+                elif key == "population":
+                    outcome = run_population_tick()
+                    results.append({"label": label, "status": "complete", "message": f"{outcome.get('updated', 0)} provinces updated."})
+                elif key == "prosperity":
+                    outcome = run_prosperity_tick()
+                    results.append({"label": label, "status": "complete", "message": f"{outcome.get('updated', 0)} provinces updated."})
+                elif key == "building":
+                    outcome = run_building_tick()
+                    results.append(
+                        {
+                            "label": label,
+                            "status": "complete",
+                            "message": f"{outcome.get('completed', 0)} buildings finished in {outcome.get('updated', 0)} provinces.",
+                        }
+                    )
+                elif key == "command":
+                    outcome = run_house_command_tick()
+                    results.append(
+                        {
+                            "label": label,
+                            "status": "complete",
+                            "message": (
+                                f"{outcome.get('processed', 0)} processed "
+                                f"({outcome.get('completed', 0)} completed, {outcome.get('failed', 0)} failed)."
+                            ),
+                        }
+                    )
+                elif key == "trade":
+                    outcome = run_trade_tick_sync(requested_by)
+                    results.append({"label": label, "status": outcome.get("status", "complete"), "message": outcome.get("message", "")})
+                elif key == "migration":
+                    outcome = run_migration_tick()
+                    results.append(
+                        {
+                            "label": label,
+                            "status": "complete",
+                            "message": f"{outcome.get('routes', 0)} routes updated.",
+                        }
+                    )
+                mongo.db.tick_jobs.update_one(
+                    {"_id": job_id},
+                    {"$set": {"results": results, "updated_at": datetime.datetime.utcnow()}},
+                )
+            finished_at = datetime.datetime.utcnow()
+            mongo.db.tick_jobs.update_one(
+                {"_id": job_id},
+                {
+                    "$set": {
+                        "status": "finished",
+                        "finished_at": finished_at,
+                        "duration_seconds": (finished_at - start_time).total_seconds(),
+                        "requested_by": requested_by,
+                        "results": results,
+                    }
+                },
+            )
+        except Exception as exc:
+            logging.exception("Tick job failed.")
+            finished_at = datetime.datetime.utcnow()
+            mongo.db.tick_jobs.update_one(
+                {"_id": job_id},
+                {
+                    "$set": {
+                        "status": "failed",
+                        "finished_at": finished_at,
+                        "duration_seconds": (finished_at - start_time).total_seconds(),
+                        "error": str(exc),
+                        "requested_by": requested_by,
+                        "results": results,
+                    }
+                },
+            )
+
+def format_tick_job(job):
+    if not isinstance(job, dict):
+        return {}
+    formatted = job.copy()
+    if formatted.get("_id"):
+        formatted["_id"] = str(formatted["_id"])
+    for key in ("created_at", "started_at", "finished_at", "updated_at"):
+        if formatted.get(key):
+            formatted[key] = formatted[key].strftime("%Y-%m-%d %H:%M:%S")
+    formatted["result_count"] = len(formatted.get("results", []) or [])
+    return formatted
+
+@map_routes.route("/admin/ticks", methods=["GET", "POST"])
+def tick_manager():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    job = None
+    running_job = mongo.db.tick_jobs.find_one({"status": {"$in": ["queued", "running"]}})
+    if request.method == "POST":
+        if running_job:
+            flash("A tick is already running. Please wait for it to finish.")
+            return redirect(url_for("map_routes.tick_manager", job_id=str(running_job["_id"])))
+        selected = request.form.getlist("ticks")
+        job_doc = {
+            "status": "queued",
+            "created_at": datetime.datetime.utcnow(),
+            "requested_by": g.user.get("id"),
+            "selected": selected,
+        }
+        job_result = mongo.db.tick_jobs.insert_one(job_doc)
+        app = current_app._get_current_object()
+        thread = threading.Thread(
+            target=run_tick_job,
+            args=(app, job_result.inserted_id, set(selected), g.user.get("id")),
+            daemon=True,
+        )
+        thread.start()
+        return redirect(url_for("map_routes.tick_manager", job_id=str(job_result.inserted_id)))
+    job_id = request.args.get("job_id")
+    if job_id:
+        try:
+            job_obj_id = ObjectId(job_id)
+        except Exception:
+            job_obj_id = None
+        if job_obj_id:
+            job = format_tick_job(mongo.db.tick_jobs.find_one({"_id": job_obj_id}))
+    elif running_job:
+        return redirect(url_for("map_routes.tick_manager", job_id=str(running_job["_id"])))
+    return render_template("tick_manager.html", job=job)
+
+@map_routes.route("/admin/ticks/status/<job_id>")
+def tick_manager_status(job_id):
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    try:
+        job_obj_id = ObjectId(job_id)
+    except Exception:
+        abort(404)
+    job = mongo.db.tick_jobs.find_one({"_id": job_obj_id}) or {}
+    return jsonify(format_tick_job(job))
+
+@map_routes.route("/admin/ticks/kill", methods=["POST"])
+def tick_kill_running():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    running_job = mongo.db.tick_jobs.find_one({"status": {"$in": ["queued", "running"]}})
+    if not running_job:
+        flash("No running tick job found.")
+        return redirect(url_for("map_routes.tick_manager"))
+    now = datetime.datetime.utcnow()
+    mongo.db.tick_jobs.update_one(
+        {"_id": running_job["_id"]},
+        {
+            "$set": {
+                "status": "failed",
+                "finished_at": now,
+                "duration_seconds": (now - running_job.get("created_at", now)).total_seconds(),
+                "error": "Tick job manually stopped by admin.",
+                "updated_at": now,
+            }
+        },
+    )
+    flash("Tick job marked failed.")
+    return redirect(url_for("map_routes.tick_manager", job_id=str(running_job["_id"])))
+
+@map_routes.route("/admin/ticks/log")
+def tick_log():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    jobs = list(mongo.db.tick_jobs.find({}).sort("created_at", -1).limit(25))
+    jobs = [format_tick_job(job) for job in jobs]
+    return render_template("tick_log.html", jobs=jobs)
+
+@map_routes.route("/admin/provinces/reset-population-prosperity", methods=["GET", "POST"])
+def reset_population_prosperity():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    if request.method == "POST":
+        result = mongo.db.province_details.update_many(
+            {"is_sea": {"$ne": True}},
+            {
+                "$set": {
+                    "population": 2000,
+                    "population_change": 0,
+                    "prosperity": 0,
+                    "prosperity_gain_per_tick": 0,
+                    "stockpiles": {},
+                }
+            },
+        )
+        trade_outcome = run_trade_tick_sync(g.user.get("id"))
+        migration_outcome = run_migration_tick()
+        flash(
+            "Reset population, prosperity, and stockpiles for "
+            f"{result.modified_count} land provinces. "
+            f"Trade tick: {trade_outcome.get('message', '')} "
+            f"Migration tick: {migration_outcome.get('routes', 0)} routes updated."
+        )
+        return redirect(url_for("map_routes.tick_manager"))
+    return render_template("reset_population_prosperity.html")
+
+@map_routes.route("/admin/commands/tick", methods=["GET", "POST"])
+def tick_house_commands():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    results = run_house_command_tick()
+    flash(
+        "Command tick complete: "
+        f"{results.get('processed', 0)} processed "
+        f"({results.get('completed', 0)} completed, {results.get('failed', 0)} failed)."
+    )
+    return redirect(request.referrer or url_for("map_routes.admin_commands"))
 
 @map_routes.route("/api/province-details")
 def province_details_api():
@@ -1803,133 +2658,9 @@ def assign_province_richness():
 def tick_province_resources():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    defaults = load_schema_defaults()
-    updated = 0
-    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
-    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
-    trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
-    trade_prosperity_totals = trade_doc.get("prosperity_totals", {}) if isinstance(trade_doc, dict) else {}
-    trade_totals_map = trade_doc.get("totals", {}) if isinstance(trade_doc, dict) else {}
-    trade_money_costs = trade_doc.get("money_costs", {}) if isinstance(trade_doc, dict) else {}
-    trade_money_transfers = trade_doc.get("money_transfers", {}) if isinstance(trade_doc, dict) else {}
-    sea_map = {doc.get("id"): doc.get("is_sea", False) for doc in all_details if doc.get("id")}
-    house_caps = {
-        house.get("name"): house.get("capital_province_id")
-        for house in mongo.db.houses.find({}, {"_id": 0, "name": 1, "capital_province_id": 1})
-        if house.get("name")
-    }
-    migration_routes, migration_totals, migration_debug = calculate_migration_routes(map_doc, all_details)
-    mongo.db.migration_routes.update_one(
-        {"name": "current"},
-        {
-            "$set": {
-                "name": "current",
-                "routes": migration_routes,
-                "totals": migration_totals,
-                "debug": migration_debug,
-                "updated_at": datetime.datetime.utcnow(),
-            }
-        },
-        upsert=True,
-    )
-    for details in all_details:
-        pid = details.get("id")
-        if not pid:
-            continue
-        population_change = calculate_population_growth(details)
-        migration_change = 0
-        if isinstance(migration_totals, dict):
-            try:
-                migration_change = float(migration_totals.get(pid, 0))
-            except (TypeError, ValueError):
-                migration_change = 0
-        net_population_change = population_change + migration_change
-        population = details.get("population", 0)
-        try:
-            population = float(population)
-        except (TypeError, ValueError):
-            population = 0
-        next_population = population + net_population_change
-        building_effects = calculate_building_effects(details)
-        resource_flows = calculate_resource_flows(details, building_effects)
-        net = resource_flows.get("total_net_production", {})
-        trade_doc = mongo.db.trade_routes.find_one({"name": "current"}) or {}
-        trade_totals = trade_doc.get("totals", {})
-        trade_for_province = trade_totals.get(pid, {}) if isinstance(trade_totals, dict) else {}
-        if isinstance(trade_for_province, dict):
-            for resource, delta in trade_for_province.items():
-                try:
-                    delta_val = float(delta)
-                except (TypeError, ValueError):
-                    delta_val = 0
-                net[resource] = net.get(resource, 0) + delta_val
-        stockpiles = details.get("stockpiles") if isinstance(details.get("stockpiles"), dict) else {}
-        resources = details.get("resources") if isinstance(details.get("resources"), list) else defaults.get("resources", [])
-        next_stockpiles = {}
-        for resource in resources:
-            delta = net.get(resource, 0)
-            try:
-                delta = float(delta)
-            except (TypeError, ValueError):
-                delta = 0
-            current = stockpiles.get(resource, 0)
-            try:
-                current = float(current)
-            except (TypeError, ValueError):
-                current = 0
-            next_stockpiles[resource] = current + delta
-        house_name = details.get("house")
-        capital_id = house_caps.get(house_name)
-        distance_to_capital = find_province_distance(map_doc, pid, capital_id, sea_map) if capital_id else 0
-        stability_value = calculate_stability(details, distance_to_capital, net)
-        prosperity_gain = calculate_prosperity_gain_per_tick(details, stability_value, resource_flows, next_stockpiles)
-        trade_bonus = 0
-        if isinstance(trade_prosperity_totals, dict):
-            try:
-                trade_bonus = float(trade_prosperity_totals.get(pid, 0))
-            except (TypeError, ValueError):
-                trade_bonus = 0
-        prosperity_gain += trade_bonus
-        current_prosperity = details.get("prosperity", 0)
-        try:
-            current_prosperity = float(current_prosperity)
-        except (TypeError, ValueError):
-            current_prosperity = 0
-        next_prosperity = current_prosperity + prosperity_gain
-        province_trade_totals = trade_totals_map.get(pid, {}) if isinstance(trade_totals_map, dict) else {}
-        tax_base = calculate_tax_base(details, province_trade_totals)
-        money_cost = 0
-        if isinstance(trade_money_costs, dict):
-            try:
-                money_cost = float(trade_money_costs.get(pid, 0))
-            except (TypeError, ValueError):
-                money_cost = 0
-        money_transfer = 0
-        if isinstance(trade_money_transfers, dict):
-            try:
-                money_transfer = float(trade_money_transfers.get(pid, 0))
-            except (TypeError, ValueError):
-                money_transfer = 0
-        tax_base_remaining = tax_base - money_cost + money_transfer
-        mongo.db.province_details.update_one(
-            {"id": pid},
-            {
-                "$set": {
-                    "stockpiles": next_stockpiles,
-                    "population": int(round(next_population)),
-                    "population_change": int(round(net_population_change)),
-                    "prosperity": next_prosperity,
-                    "prosperity_gain_per_tick": prosperity_gain,
-                    "tax_base": tax_base,
-                    "tax_base_remaining": tax_base_remaining,
-                }
-            },
-            upsert=True,
-        )
-        updated += 1
+    outcome = run_resource_tick()
     flash(
-        f"Resource tick complete: {updated} provinces updated. "
-        f"Migration routes: {len(migration_routes)}."
+        f"Resource tick complete: {outcome.get('updated', 0)} provinces updated."
     )
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
@@ -1951,8 +2682,14 @@ def calculate_trade_routes(map_doc, provinces):
     stockpile_demand_multiplier = float(rules.get("stockpile_demand_multiplier", 3))
     mounts_cost_per_unit = float(rules.get("mounts_cost_per_unit", 0.1))
     money_cost_per_unit = float(rules.get("money_cost_per_unit", 1))
+    mounts_trade_money_cost_per_unit = float(rules.get("mounts_trade_money_cost_per_unit", 0.05))
     trade_chunk_pct = float(rules.get("trade_chunk_pct", 0.05))
     min_trade_amount = int(round(float(rules.get("min_trade_amount", 1))))
+    min_net_improvement = float(rules.get("min_net_improvement", 0.01))
+    trade_max_iterations = int(round(float(rules.get("max_trade_iterations", 1_000_000))))
+    store_trade_deals = str(rules.get("store_trade_deals", "false")).lower() in ("1", "true", "yes")
+    max_trade_routes_store = int(round(float(rules.get("max_trade_routes_store", 5000))))
+    max_trade_debug_stops = int(round(float(rules.get("max_trade_debug_stops", 50))))
     prosperity_price_multiplier = float(rules.get("prosperity_price_multiplier", 0.001))
     siphon_max = float(rules.get("siphon_max", 0.7))
     siphon_log_scale = float(rules.get("siphon_log_scale", 1))
@@ -1977,6 +2714,7 @@ def calculate_trade_routes(map_doc, provinces):
     prosperity_totals = {}
     money_costs = {}
     money_transfers = {}
+    player_trade_totals = build_player_trade_totals()
     debug = {
         "iterations": 0,
         "trades": 0,
@@ -2001,6 +2739,8 @@ def calculate_trade_routes(map_doc, provinces):
     def run_layer(layer_name, province_ids):
         layer_stats = {"name": layer_name, "resources": {}}
         for resource in resource_order:
+            iter_count = 0
+            max_iterations = max(1, trade_max_iterations)
             debug["resources"].setdefault(
                 resource,
                 {
@@ -2014,6 +2754,18 @@ def calculate_trade_routes(map_doc, provinces):
             )
             layer_stats["resources"][resource] = {"iterations": 0, "trades": 0, "stop_reason": None}
             while True:
+                iter_count += 1
+                if iter_count >= max_iterations:
+                    logging.error(
+                        "TRADE TICK SAFETY CAP HIT layer=%s resource=%s iterations=%s",
+                        layer_name,
+                        resource,
+                        iter_count,
+                    )
+                    debug["stops"].append({"resource": resource, "reason": "safety_cap_hit", "layer": layer_name})
+                    debug["resources"][resource]["stop_reason"] = "safety_cap_hit"
+                    layer_stats["resources"][resource]["stop_reason"] = "safety_cap_hit"
+                    break
                 price_by_province = {}
                 demand_by_province = {}
                 supply_by_province = {}
@@ -2021,7 +2773,8 @@ def calculate_trade_routes(map_doc, provinces):
                 for pid in province_ids:
                     local_net = local_net_by_province.get(pid, {})
                     trade_delta = trade_totals.get(pid, {}).get(resource, 0) if isinstance(trade_totals.get(pid), dict) else 0
-                    local_val = float(local_net.get(resource, 0) or 0) + float(trade_delta or 0)
+                    player_delta = player_trade_totals.get(pid, {}).get(resource, 0) if isinstance(player_trade_totals.get(pid), dict) else 0
+                    local_val = float(local_net.get(resource, 0) or 0) + float(trade_delta or 0) + float(player_delta or 0)
                     stock_val = float(stockpiles_by_province.get(pid, {}).get(resource, 0) or 0)
                     demand = max(0, -local_val) + max(0, -stock_val) * stockpile_demand_multiplier
                     supply = max(0, local_val) + max(0, stock_val)
@@ -2073,10 +2826,11 @@ def calculate_trade_routes(map_doc, provinces):
                         sea_edges += 1
 
                 mounts_trade_delta = trade_totals.get(buyer_id, {}).get("Mounts", 0) if isinstance(trade_totals.get(buyer_id), dict) else 0
+                mounts_player_delta = player_trade_totals.get(buyer_id, {}).get("Mounts", 0) if isinstance(player_trade_totals.get(buyer_id), dict) else 0
                 mounts_price = compute_local_price(
                     buyer_id,
                     "Mounts",
-                    float(local_net_by_province.get(buyer_id, {}).get("Mounts", 0) or 0) + float(mounts_trade_delta or 0),
+                    float(local_net_by_province.get(buyer_id, {}).get("Mounts", 0) or 0) + float(mounts_trade_delta or 0) + float(mounts_player_delta or 0),
                     float(stockpiles_by_province.get(buyer_id, {}).get("Mounts", 0) or 0),
                 )
                 land_cost_value = 0
@@ -2090,7 +2844,8 @@ def calculate_trade_routes(map_doc, provinces):
                     shipping_cost_value,
                 )
 
-                if buyer_price - shipping_cost_value <= seller_price:
+                net_improvement = buyer_price - shipping_cost_value - seller_price
+                if net_improvement <= min_net_improvement:
                     debug["stops"].append({"resource": resource, "reason": "price_gap_too_small", "layer": layer_name})
                     debug["resources"][resource]["stop_reason"] = "price_gap_too_small"
                     layer_stats["resources"][resource]["stop_reason"] = "price_gap_too_small"
@@ -2098,12 +2853,17 @@ def calculate_trade_routes(map_doc, provinces):
 
                 demand = demand_by_province.get(buyer_id, 0)
                 supply = supply_by_province.get(seller_id, 0)
-                trade_amount = max(min_trade_amount, int(round(min(demand, supply) * trade_chunk_pct)))
+                raw_trade_amount = min(demand, supply) * trade_chunk_pct
+                if resource == "Mounts":
+                    trade_amount = int(round(raw_trade_amount))
+                else:
+                    trade_amount = max(min_trade_amount, int(round(raw_trade_amount)))
                 if trade_amount <= 0:
                     debug["stops"].append({"resource": resource, "reason": "trade_amount_zero", "layer": layer_name})
                     debug["resources"][resource]["stop_reason"] = "trade_amount_zero"
                     layer_stats["resources"][resource]["stop_reason"] = "trade_amount_zero"
                     break
+
 
                 payment_per_unit = buyer_price - shipping_cost_value
                 if payment_per_unit < seller_price:
@@ -2117,6 +2877,8 @@ def calculate_trade_routes(map_doc, provinces):
                     trade_totals[buyer_id]["Mounts"] -= trade_amount * mounts_cost_per_unit * land_edges
 
                 money_cost = trade_amount * sea_edges * money_cost_per_unit
+                if resource == "Mounts" and mounts_trade_money_cost_per_unit > 0:
+                    money_cost += trade_amount * mounts_trade_money_cost_per_unit
                 if money_cost > 0:
                     money_costs[buyer_id] = money_costs.get(buyer_id, 0) + money_cost
 
@@ -2245,7 +3007,56 @@ def calculate_trade_routes(map_doc, provinces):
 
     run_layer("global", province_ids_all)
 
+    debug["store_trade_deals"] = store_trade_deals
+    debug["max_trade_routes_store"] = max_trade_routes_store
+    debug["max_trade_debug_stops"] = max_trade_debug_stops
     return trades, trade_totals, prosperity_totals, money_costs, money_transfers, debug
+
+def compress_trade_debug(debug, max_stops=50):
+    if not isinstance(debug, dict):
+        return {}
+    compact = {
+        "iterations": debug.get("iterations"),
+        "trades": debug.get("trades"),
+        "max_buyer_price": debug.get("max_buyer_price"),
+        "min_seller_price": debug.get("min_seller_price"),
+        "max_shipping_cost": debug.get("max_shipping_cost"),
+        "resources": debug.get("resources"),
+        "layers": debug.get("layers"),
+    }
+    stops = debug.get("stops", [])
+    if isinstance(stops, list):
+        compact["stops"] = stops[-max_stops:] if max_stops > 0 else []
+        compact["stops_truncated"] = max(0, len(stops) - len(compact["stops"]))
+    return compact
+
+def build_trade_storage(trades, debug, rules):
+    store_deals = str(rules.get("store_trade_deals", "false")).lower() in ("1", "true", "yes")
+    max_routes = int(round(float(rules.get("max_trade_routes_store", 5000))))
+    max_stops = int(round(float(rules.get("max_trade_debug_stops", 50))))
+    trimmed = []
+    for route in trades:
+        if not isinstance(route, dict):
+            continue
+        entry = {
+            "resource": route.get("resource"),
+            "from": route.get("from"),
+            "to": route.get("to"),
+            "amount": route.get("amount"),
+            "land_edges": route.get("land_edges"),
+            "sea_edges": route.get("sea_edges"),
+            "payment_per_unit": route.get("payment_per_unit"),
+            "payment_total": route.get("payment_total"),
+            "shipping_cost_total": route.get("shipping_cost_total"),
+            "money_cost_total": route.get("money_cost_total"),
+        }
+        if store_deals and route.get("deals"):
+            entry["deals"] = route.get("deals")
+        trimmed.append(entry)
+    if max_routes > 0 and len(trimmed) > max_routes:
+        trimmed.sort(key=lambda item: float(item.get("amount", 0) or 0), reverse=True)
+        trimmed = trimmed[:max_routes]
+    return trimmed, compress_trade_debug(debug, max_stops)
 
 def run_trade_tick_job(app, job_id, requested_by=None):
     with app.app_context():
@@ -2258,17 +3069,19 @@ def run_trade_tick_job(app, job_id, requested_by=None):
             provinces = list(mongo.db.province_details.find({}, {"_id": 0}))
             map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
             trades, trade_totals, prosperity_totals, money_costs, money_transfers, trade_debug = calculate_trade_routes(map_doc, provinces)
+            rules = load_trade_rules()
+            stored_trades, stored_debug = build_trade_storage(trades, trade_debug, rules)
             mongo.db.trade_routes.update_one(
                 {"name": "current"},
                 {
                     "$set": {
                         "name": "current",
-                        "routes": trades,
+                        "routes": stored_trades,
                         "totals": trade_totals,
                         "prosperity_totals": prosperity_totals,
                         "money_costs": money_costs,
                         "money_transfers": money_transfers,
-                        "debug": trade_debug,
+                        "debug": stored_debug,
                         "updated_at": datetime.datetime.utcnow(),
                     }
                 },
@@ -2308,72 +3121,19 @@ def run_trade_tick_job(app, job_id, requested_by=None):
 def tick_trade_routes():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    running = mongo.db.trade_tick_jobs.find_one({"status": {"$in": ["queued", "running"]}})
-    if running:
-        flash("A trade tick is already running. Please wait for it to finish.")
-        return redirect(request.referrer or url_for("map_routes.map_viewer"))
-    job_doc = {
-        "status": "queued",
-        "created_at": datetime.datetime.utcnow(),
-        "requested_by": g.user.get("id"),
-    }
-    job_result = mongo.db.trade_tick_jobs.insert_one(job_doc)
-    app = current_app._get_current_object()
-    thread = threading.Thread(
-        target=run_trade_tick_job,
-        args=(app, job_result.inserted_id, g.user.get("id")),
-        daemon=True,
-    )
-    thread.start()
-    flash("Trade tick started in the background. Check the Trade Routes page for status.")
+    result = run_trade_tick_sync(g.user.get("id"))
+    flash(result.get("message"))
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 @map_routes.route("/admin/provinces/tick-migration", methods=["GET", "POST"])
 def tick_migration_routes():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
-    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
-    migration_routes, migration_totals, migration_debug = calculate_migration_routes(map_doc, all_details)
-    mongo.db.migration_routes.update_one(
-        {"name": "current"},
-        {
-            "$set": {
-                "name": "current",
-                "routes": migration_routes,
-                "totals": migration_totals,
-                "debug": migration_debug,
-                "updated_at": datetime.datetime.utcnow(),
-            }
-        },
-        upsert=True,
-    )
-    for details in all_details:
-        pid = details.get("id")
-        if not pid:
-            continue
-        growth_change = calculate_population_growth(details)
-        try:
-            migration_change = float(migration_totals.get(pid, 0))
-        except (TypeError, ValueError):
-            migration_change = 0
-        net_change = growth_change + migration_change
-        mongo.db.province_details.update_one(
-            {"id": pid},
-            {"$set": {"population_change": int(round(net_change))}},
-            upsert=True,
-        )
-    if migration_routes:
-        flash(f"Migration tick complete: {len(migration_routes)} routes updated.")
+    outcome = run_migration_tick()
+    if outcome.get("routes"):
+        flash(f"Migration tick complete: {outcome.get('routes', 0)} routes updated.")
     else:
-        flash(
-            "Migration tick complete: 0 routes. "
-            f"Max base flow {migration_debug.get('max_abs_base_flow', 0):.4f}, "
-            f"max flow {migration_debug.get('max_abs_flow', 0):.4f}, "
-            f"max delta attraction {migration_debug.get('max_abs_delta_attraction', 0)}, "
-            f"max avg pop {migration_debug.get('max_avg_pop', 0):.0f}, "
-            f"max distance {migration_debug.get('max_distance', 0)}."
-        )
+        flash("Migration tick complete: 0 routes.")
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 @map_routes.route("/admin/trade-routes")
@@ -2432,7 +3192,9 @@ def house_commands():
             cmd["_id"] = str(cmd["_id"])
         cmd["province_name"] = map_names.get(cmd.get("province_id"), cmd.get("province_id"))
         cmd["detail_summary"] = json.dumps(cmd.get("payload", {}))
+        cmd["result_message"] = cmd.get("result_message", "")
         cmd["created_at"] = cmd.get("created_at").strftime("%Y-%m-%d %H:%M") if cmd.get("created_at") else ""
+        cmd["processed_at"] = cmd.get("processed_at").strftime("%Y-%m-%d %H:%M") if cmd.get("processed_at") else ""
 
     return render_template(
         "house_commands.html",
@@ -2464,7 +3226,9 @@ def admin_commands():
     for cmd in commands:
         cmd["province_name"] = map_names.get(cmd.get("province_id"), cmd.get("province_id"))
         cmd["detail_summary"] = json.dumps(cmd.get("payload", {}))
+        cmd["result_message"] = cmd.get("result_message", "")
         cmd["created_at"] = cmd.get("created_at").strftime("%Y-%m-%d %H:%M") if cmd.get("created_at") else ""
+        cmd["processed_at"] = cmd.get("processed_at").strftime("%Y-%m-%d %H:%M") if cmd.get("processed_at") else ""
     return render_template("admin_commands.html", commands=commands)
 
 @map_routes.route("/api/map-data", methods=["GET", "POST"])
@@ -2544,3 +3308,4 @@ def map_data():
         upsert=True,
     )
     return jsonify({"status": "ok"})
+    player_trade_totals = build_player_trade_totals()

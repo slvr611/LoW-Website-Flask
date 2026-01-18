@@ -41,6 +41,7 @@
                 </tbody>
             </table>
         </div>
+        {% if not is_sea %}
         <div class="province-card">
             <h2>Political & Civic</h2>
             <table class="province-table">
@@ -95,11 +96,22 @@
                 </tbody>
             </table>
         </div>
+        {% endif %}
     </section>
 
     <section class="province-grid">
         <div class="province-card span-all">
             <h2>Resources</h2>
+            {% if is_sea %}
+            <table class="province-table">
+                <tbody>
+                    <tr>
+                        <th>Food richness</th>
+                        <td>{{ base_food_richness }} ({{ calculated_food_richness }})</td>
+                    </tr>
+                </tbody>
+            </table>
+            {% else %}
             <table class="province-resource-table">
                 <thead>
                     <tr>
@@ -136,6 +148,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            {% endif %}
         </div>
 
         <div class="province-card">
@@ -233,6 +246,10 @@
                     <th>Resource</th>
                     <th>Target</th>
                     <th>Amount</th>
+                    <th>Type</th>
+                    {% if is_owner %}
+                    <th>Actions</th>
+                    {% endif %}
                 </tr>
             </thead>
             <tbody>
@@ -242,6 +259,20 @@
                     <td>{{ route.resource }}</td>
                     <td>{% if route.direction == "exports" %}{{ route.to_name }}{% else %}{{ route.from_name }}{% endif %}</td>
                     <td class="trade-{{ route.direction }}">{{ route.amount }}</td>
+                    <td>{{ route.source }}</td>
+                    {% if is_owner %}
+                    <td>
+                        {% if route.source == "player" and route.owner_id == g.user.id and route.direction == "exports" %}
+                        <form class="command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                            <input type="hidden" name="command_type" value="trade_route_remove">
+                            <input type="hidden" name="route_id" value="{{ route.route_id }}">
+                            <button class="map-btn" type="submit">Queue removal</button>
+                        </form>
+                        {% else %}
+                        <span class="empty-state">-</span>
+                        {% endif %}
+                    </td>
+                    {% endif %}
                 </tr>
                 {% endfor %}
             </tbody>
@@ -311,6 +342,8 @@
     <script>
       (function () {
         const duplicates = {{ duplicate_commands | tojson }};
+        const buildingCatalog = {{ building_catalog | tojson }};
+        const currentBuildings = {{ buildings | tojson }};
         const forms = document.querySelectorAll(".command-form");
 
         const matches = (cmdType, payload) => {
@@ -320,6 +353,94 @@
             return Object.keys(payload).every((key) => String(stored[key] ?? "") === String(payload[key] ?? ""));
           });
         };
+
+        const buildingByName = {};
+        const classTierMap = {};
+        buildingCatalog.forEach((item) => {
+          if (!item || !item.name) return;
+          buildingByName[item.name] = item;
+          if (!item.class || !Number.isFinite(item.tier)) return;
+          classTierMap[`${item.class}:${item.tier}`] = item;
+        });
+
+        const buildingForm = document.querySelector(".command-form select[name='command_type']")?.closest("form");
+        const actionSelect = buildingForm?.querySelector("select[name='command_type']");
+        const buildingSelect = buildingForm?.querySelector("select[name='building_name']");
+        const existingNames = currentBuildings
+          .filter((item) => item && item.name)
+          .map((item) => ({ name: item.name, status: item.status || "finished" }));
+
+        const existingSet = new Set(existingNames.map((item) => item.name));
+        const existingByName = {};
+        existingNames.forEach((item) => {
+          existingByName[item.name] = item;
+        });
+
+        const rebuildOptions = (allowedNames) => {
+          if (!buildingSelect) return;
+          const sorted = Array.from(allowedNames);
+          sorted.sort((a, b) => a.localeCompare(b));
+          const current = buildingSelect.value;
+          buildingSelect.innerHTML = "";
+          const emptyOption = document.createElement("option");
+          emptyOption.value = "";
+          emptyOption.textContent = "Select building";
+          buildingSelect.appendChild(emptyOption);
+          sorted.forEach((name) => {
+            const option = document.createElement("option");
+            option.value = name;
+            option.textContent = name;
+            buildingSelect.appendChild(option);
+          });
+          if (sorted.includes(current)) {
+            buildingSelect.value = current;
+          }
+        };
+
+        const computeAllowed = (action) => {
+          if (action === "build_start") {
+            const allowed = new Set();
+            buildingCatalog.forEach((item) => {
+              if (!item || !item.name || item.tier !== 1) return;
+              if (existingSet.has(item.name)) return;
+              allowed.add(item.name);
+            });
+            return allowed;
+          }
+          if (action === "build_upgrade") {
+            const allowed = new Set();
+            existingNames.forEach((item) => {
+              if (!item || item.status !== "finished") return;
+              const current = buildingByName[item.name];
+              if (!current || !current.class || !Number.isFinite(current.tier)) return;
+              const next = classTierMap[`${current.class}:${current.tier + 1}`];
+              if (next) {
+                allowed.add(item.name);
+              }
+            });
+            return allowed;
+          }
+          if (action === "build_dismantle") {
+            const allowed = new Set();
+            existingNames.forEach((item) => {
+              if (!item || !item.name) return;
+              allowed.add(item.name);
+            });
+            return allowed;
+          }
+          return new Set();
+        };
+
+        const updateBuildingOptions = () => {
+          if (!actionSelect || !buildingSelect) return;
+          const action = actionSelect.value;
+          rebuildOptions(computeAllowed(action));
+        };
+
+        if (actionSelect && buildingSelect) {
+          actionSelect.addEventListener("change", updateBuildingOptions);
+          updateBuildingOptions();
+        }
 
         forms.forEach((form) => {
           form.addEventListener("submit", (event) => {
@@ -331,6 +452,8 @@
               payload.to_id = form.querySelector("[name='trade_to_id']").value;
               payload.resource = form.querySelector("[name='resource']").value;
               payload.amount = form.querySelector("[name='amount']").value;
+            } else if (cmdType === "trade_route_remove") {
+              payload.route_id = form.querySelector("[name='route_id']")?.value;
             } else if (cmdType === "build_start" || cmdType === "build_upgrade" || cmdType === "build_dismantle") {
               payload.building_name = form.querySelector("[name='building_name']").value;
             }
@@ -352,22 +475,30 @@
     <details class="province-accordion">
         <summary>Queued Commands</summary>
         {% if province_commands %}
+        <div class="command-toggle">
+            <button class="map-btn" type="button" data-province-command-filter="queued">Queued</button>
+            <button class="map-btn" type="button" data-province-command-filter="history">History</button>
+        </div>
         <table class="province-resource-table">
             <thead>
                 <tr>
                     <th>Command</th>
                     <th>Details</th>
                     <th>Status</th>
+                    <th>Result</th>
                     <th>Created</th>
+                    <th>Processed</th>
                 </tr>
             </thead>
             <tbody>
                 {% for cmd in province_commands %}
-                <tr>
+                <tr data-province-command-status="{{ cmd.status }}">
                     <td>{{ cmd.command_type }}</td>
                     <td>{{ cmd.detail_summary }}</td>
                     <td>{{ cmd.status }}</td>
+                    <td>{{ cmd.result_message }}</td>
                     <td>{{ cmd.created_at }}</td>
+                    <td>{{ cmd.processed_at }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -380,4 +511,30 @@
 {% endif %}
 
 <script src="{{ url_for('static', filename='js/province-detail.js') }}"></script>
+{% if is_owner %}
+<script>
+  (function () {
+    const rows = Array.from(document.querySelectorAll("tr[data-province-command-status]"));
+    const buttons = Array.from(document.querySelectorAll("[data-province-command-filter]"));
+    if (!rows.length || !buttons.length) return;
+
+    const applyFilter = (mode) => {
+      rows.forEach((row) => {
+        const status = row.getAttribute("data-province-command-status") || "";
+        const isQueued = status === "queued";
+        const visible = mode === "queued" ? isQueued : !isQueued;
+        row.style.display = visible ? "" : "none";
+      });
+      buttons.forEach((button) => {
+        button.classList.toggle("active", button.getAttribute("data-province-command-filter") === mode);
+      });
+    };
+
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => applyFilter(button.getAttribute("data-province-command-filter")));
+    });
+    applyFilter("queued");
+  })();
+</script>
+{% endif %}
 {% endblock %}

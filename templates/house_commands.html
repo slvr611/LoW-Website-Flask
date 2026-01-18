@@ -10,7 +10,11 @@
     </header>
 
     <div class="province-card">
-        <h2>Your queued commands</h2>
+        <h2>House commands</h2>
+        <div class="command-toggle">
+            <button class="map-btn" type="button" data-command-filter="queued">Queued</button>
+            <button class="map-btn" type="button" data-command-filter="history">History</button>
+        </div>
         {% if commands %}
         <table class="province-resource-table">
             <thead>
@@ -20,19 +24,23 @@
                     <th>Province</th>
                     <th>Details</th>
                     <th>Status</th>
+                    <th>Result</th>
                     <th>Created</th>
+                    <th>Processed</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {% for cmd in commands %}
-                <tr>
+                <tr data-command-status="{{ cmd.status }}">
                     <td>{{ cmd.house_name }}</td>
                     <td>{{ cmd.command_type }}</td>
                     <td>{{ cmd.province_name }}</td>
                     <td>{{ cmd.detail_summary }}</td>
                     <td>{{ cmd.status }}</td>
+                    <td>{{ cmd.result_message }}</td>
                     <td>{{ cmd.created_at }}</td>
+                    <td>{{ cmd.processed_at }}</td>
                     <td>
                         {% if cmd.status == "queued" %}
                         <form method="post" action="{{ url_for('map_routes.cancel_command', command_id=cmd._id) }}">
@@ -51,4 +59,29 @@
         {% endif %}
     </div>
 </section>
+
+<script>
+  (function () {
+    const rows = Array.from(document.querySelectorAll("tr[data-command-status]"));
+    const buttons = Array.from(document.querySelectorAll("[data-command-filter]"));
+    if (!rows.length || !buttons.length) return;
+
+    const applyFilter = (mode) => {
+      rows.forEach((row) => {
+        const status = row.getAttribute("data-command-status") || "";
+        const isQueued = status === "queued";
+        const visible = mode === "queued" ? isQueued : !isQueued;
+        row.style.display = visible ? "" : "none";
+      });
+      buttons.forEach((button) => {
+        button.classList.toggle("active", button.getAttribute("data-command-filter") === mode);
+      });
+    };
+
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => applyFilter(button.getAttribute("data-command-filter")));
+    });
+    applyFilter("queued");
+  })();
+</script>
 {% endblock %}

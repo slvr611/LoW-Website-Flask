@@ -1,0 +1,18 @@
+{% extends "layout.html" %}
+
+{% block title %}Reset Population & Prosperity{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Reset Population & Prosperity</h1>
+        <p class="province-house">This sets all land provinces to 2000 population, 0 prosperity, and clears stockpiles.</p>
+    </header>
+
+    <div class="province-card">
+        <form method="post">
+            <button class="map-btn" type="submit">Confirm reset</button>
+        </form>
+    </div>
+</section>
+{% endblock %}

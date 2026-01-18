@@ -1,0 +1,209 @@
+{% extends "layout.html" %}
+
+{% block title %}Tick Manager{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Tick Manager</h1>
+        <p class="province-house">Select which ticks to run. All ticks are selected by default.</p>
+        <p><a class="map-btn" href="{{ url_for('map_routes.tick_log') }}">View Tick Log</a></p>
+    </header>
+
+    <div class="province-card">
+        <form id="tick-manager-form" method="post">
+            <div class="tick-group">
+                <h2>Resource Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="resource" checked>
+                    Apply resource income to stockpiles
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Population Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="population" checked>
+                    Apply population growth
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Prosperity Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="prosperity" checked>
+                    Apply prosperity gain/loss and tax bases
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Building Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="building" checked>
+                    Process building construction and upgrades
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Command Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="command" checked>
+                    Execute queued player commands
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Trade Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="trade" checked>
+                    Recalculate automatic trade routes
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Migration Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="migration" checked>
+                    Recalculate migration routes for the next population tick
+                </label>
+            </div>
+
+            <button class="map-btn" type="submit"{% if job and job.status in ["queued", "running"] %} disabled{% endif %}>Run selected ticks</button>
+        </form>
+        {% if job and job.status in ["queued", "running"] %}
+        <form method="post" action="{{ url_for('map_routes.tick_kill_running') }}">
+            <button class="map-btn" type="submit">Force stop running tick</button>
+        </form>
+        {% endif %}
+        <form method="post" action="{{ url_for('map_routes.reset_population_prosperity') }}">
+            <button class="map-btn" type="submit">Reset land population & prosperity</button>
+        </form>
+
+        <div id="tick-status" class="tick-status" style="display: none;">
+            <p>Running ticks. Progress will update below.</p>
+            <div class="tick-progress" style="margin-top: 10px;">
+                <div class="tick-progress-bar" style="height: 10px; background: #ddd; border-radius: 6px; overflow: hidden;">
+                    <div id="tick-progress-fill" style="height: 100%; width: 0%; background: #2c6fbb;"></div>
+                </div>
+                <p id="tick-progress-label">Progress: 0%</p>
+            </div>
+        </div>
+
+        {% if job %}
+        <h2>Tick run</h2>
+        <p id="tick-run-status">Status: {{ job.status }}</p>
+        <p id="tick-run-error" class="empty-state"{% if not job.error %} style="display: none;"{% endif %}>Error: {{ job.error }}</p>
+        <h2>Tick results</h2>
+        <table class="province-resource-table" id="tick-results-table"{% if not job.results %} style="display: none;"{% endif %}>
+            <thead>
+                <tr>
+                    <th>Tick</th>
+                    <th>Status</th>
+                    <th>Message</th>
+                </tr>
+            </thead>
+            <tbody id="tick-results-body">
+                {% for result in job.results or [] %}
+                <tr>
+                    <td>{{ result.label }}</td>
+                    <td>{{ result.status }}</td>
+                    <td>{{ result.message }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+    </div>
+</section>
+
+<script>
+  (function () {
+    const form = document.getElementById("tick-manager-form");
+    const status = document.getElementById("tick-status");
+    const jobId = "{{ job._id if job else '' }}";
+    const statusLine = document.getElementById("tick-run-status");
+    const errorLine = document.getElementById("tick-run-error");
+    const resultsTable = document.getElementById("tick-results-table");
+    const resultsBody = document.getElementById("tick-results-body");
+    const progressFill = document.getElementById("tick-progress-fill");
+    const progressLabel = document.getElementById("tick-progress-label");
+    if (!form || !status) return;
+    form.addEventListener("submit", () => {
+      status.style.display = "block";
+      const button = form.querySelector("button[type='submit']");
+      if (button) {
+        button.disabled = true;
+        button.textContent = "Running ticks...";
+      }
+    });
+
+    if (jobId) {
+      status.style.display = "block";
+      const renderResults = (results) => {
+        if (!resultsBody) return;
+        if (resultsTable) {
+          resultsTable.style.display = "";
+        }
+        resultsBody.innerHTML = "";
+        results.forEach((result) => {
+          const row = document.createElement("tr");
+          const label = document.createElement("td");
+          label.textContent = result.label || "";
+          const statusCell = document.createElement("td");
+          statusCell.textContent = result.status || "";
+          const message = document.createElement("td");
+          message.textContent = result.message || "";
+          row.appendChild(label);
+          row.appendChild(statusCell);
+          row.appendChild(message);
+          resultsBody.appendChild(row);
+        });
+      };
+      const poll = () => {
+        fetch(`/admin/ticks/status/${jobId}`)
+          .then((response) => response.json())
+          .then((data) => {
+            if (!data || !data.status) return;
+            if (statusLine) {
+              statusLine.textContent = `Status: ${data.status}`;
+            }
+            if (errorLine) {
+              if (data.error) {
+                errorLine.style.display = "";
+                errorLine.textContent = `Error: ${data.error}`;
+              } else {
+                errorLine.style.display = "none";
+                errorLine.textContent = "";
+              }
+            }
+            if (Array.isArray(data.results)) {
+              renderResults(data.results);
+            }
+            if (progressFill && progressLabel) {
+              const selectedCount = Array.isArray(data.selected) ? data.selected.length : 0;
+              const doneCount = Array.isArray(data.results) ? data.results.length : 0;
+              let percent = 0;
+              if (selectedCount > 0) {
+                percent = Math.round((doneCount / selectedCount) * 100);
+              }
+              if (data.status === "finished") {
+                percent = 100;
+              }
+              progressFill.style.width = `${percent}%`;
+              progressLabel.textContent = `Progress: ${percent}%`;
+            }
+            if (data.status === "running" || data.status === "queued") {
+              setTimeout(poll, 1500);
+            } else {
+              status.textContent = `Tick run ${data.status}.`;
+            }
+          })
+          .catch(() => {
+            setTimeout(poll, 3000);
+          });
+      };
+      poll();
+    }
+  })();
+</script>
+{% endblock %}
