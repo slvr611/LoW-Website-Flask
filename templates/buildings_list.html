@@ -2,6 +2,208 @@
 
 {% block title %}Buildings{% endblock %}
 
+{% block head %}
+<style>
+/* ── Layout ─────────────────────────────────────────────────── */
+.buildings-reference { padding: 0; overflow-x: auto; }
+
+.buildings-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+}
+
+.buildings-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #1a1a1a;
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #aaa;
+    border-bottom: 2px solid #333;
+    white-space: nowrap;
+}
+
+.buildings-table td {
+    padding: 7px 12px;
+    vertical-align: top;
+    font-size: 0.85rem;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+
+/* ── Class legend ────────────────────────────────────────────── */
+.class-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #333;
+}
+
+.class-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    border: 1px solid transparent;
+}
+
+/* ── Class header rows ───────────────────────────────────────── */
+.class-header-row td {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 5px 14px;
+    border-bottom: none;
+}
+
+/* ── Building name ───────────────────────────────────────────── */
+.building-name { font-weight: 600; white-space: nowrap; }
+.building-tier { white-space: nowrap; font-variant-numeric: tabular-nums; color: #ccc; }
+.building-workforce { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.building-time { white-space: nowrap; color: #aaa; }
+
+/* ── Resource lists ──────────────────────────────────────────── */
+.resource-list { min-width: 130px; }
+
+.resource-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+    line-height: 1.3;
+}
+.resource-item:last-child { margin-bottom: 0; }
+
+.resource-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 52px;
+    text-align: center;
+}
+
+.resource-amount {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.83rem;
+    color: #e0e0e0;
+}
+
+/* ── Benefits ────────────────────────────────────────────────── */
+.benefits-list { min-width: 170px; }
+
+.benefit-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 3px;
+    line-height: 1.3;
+}
+.benefit-item:last-child { margin-bottom: 0; }
+
+.benefit-label {
+    font-size: 0.78rem;
+    color: #aaa;
+}
+.benefit-value {
+    font-size: 0.83rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #e8e8e8;
+    white-space: nowrap;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Resource badge colours
+═══════════════════════════════════════════════════════════════ */
+.res-wood        { background: #4a2c17; color: #c8956b; border: 1px solid #6b3a20; }
+.res-stone       { background: #3a3a3a; color: #b0b0b0; border: 1px solid #555; }
+.res-planks      { background: #5a3820; color: #d4a272; border: 1px solid #7a5030; }
+.res-slabs       { background: #4a4a4a; color: #c0c0c0; border: 1px solid #666; }
+.res-tools       { background: #1a3a50; color: #70b8d8; border: 1px solid #2a5a78; }
+.res-metal       { background: #303040; color: #9898c0; border: 1px solid #505070; }
+.res-metal_ore   { background: #3a2a10; color: #c09040; border: 1px solid #5a4020; }
+.res-food        { background: #1a3a1a; color: #70b870; border: 1px solid #2a5a2a; }
+.res-mounts      { background: #3a2a00; color: #c0a020; border: 1px solid #5a4200; }
+.res-precious_ore{ background: #3a3000; color: #d4b800; border: 1px solid #5a5000; }
+.res-luxury      { background: #3a1a3a; color: #b870b8; border: 1px solid #5a2a5a; }
+
+/* ══════════════════════════════════════════════════════════════
+   Class colour theming  (row bg + left accent + badge)
+═══════════════════════════════════════════════════════════════ */
+
+/* farm */
+.class-farm.class-header-row td { background: rgba(56,142,60,0.22); border-left: 4px solid #388E3C; color: #81c784; }
+.class-farm.building-row        { background: rgba(56,142,60,0.07); border-left: 4px solid rgba(56,142,60,0.5); }
+.class-badge.class-farm         { background: rgba(56,142,60,0.2); color: #81c784; border-color: #388E3C; }
+
+/* forester */
+.class-forester.class-header-row td { background: rgba(27,94,32,0.25); border-left: 4px solid #1B5E20; color: #a5d6a7; }
+.class-forester.building-row        { background: rgba(27,94,32,0.09); border-left: 4px solid rgba(27,94,32,0.5); }
+.class-badge.class-forester         { background: rgba(27,94,32,0.2); color: #a5d6a7; border-color: #1B5E20; }
+
+/* quarry */
+.class-quarry.class-header-row td { background: rgba(121,85,72,0.25); border-left: 4px solid #795548; color: #bcaaa4; }
+.class-quarry.building-row        { background: rgba(121,85,72,0.09); border-left: 4px solid rgba(121,85,72,0.5); }
+.class-badge.class-quarry         { background: rgba(121,85,72,0.2); color: #bcaaa4; border-color: #795548; }
+
+/* stable */
+.class-stable.class-header-row td { background: rgba(230,162,0,0.2); border-left: 4px solid #E6A200; color: #ffe082; }
+.class-stable.building-row        { background: rgba(230,162,0,0.07); border-left: 4px solid rgba(230,162,0,0.5); }
+.class-badge.class-stable         { background: rgba(230,162,0,0.15); color: #ffe082; border-color: #E6A200; }
+
+/* mine */
+.class-mine.class-header-row td { background: rgba(84,110,122,0.25); border-left: 4px solid #546E7A; color: #b0bec5; }
+.class-mine.building-row        { background: rgba(84,110,122,0.09); border-left: 4px solid rgba(84,110,122,0.5); }
+.class-badge.class-mine         { background: rgba(84,110,122,0.2); color: #b0bec5; border-color: #546E7A; }
+
+/* sawmill */
+.class-sawmill.class-header-row td { background: rgba(230,100,30,0.2); border-left: 4px solid #E6641E; color: #ffcc80; }
+.class-sawmill.building-row        { background: rgba(230,100,30,0.07); border-left: 4px solid rgba(230,100,30,0.5); }
+.class-badge.class-sawmill         { background: rgba(230,100,30,0.15); color: #ffcc80; border-color: #E6641E; }
+
+/* stonemill */
+.class-stonemill.class-header-row td { background: rgba(117,117,117,0.22); border-left: 4px solid #757575; color: #e0e0e0; }
+.class-stonemill.building-row        { background: rgba(117,117,117,0.07); border-left: 4px solid rgba(117,117,117,0.5); }
+.class-badge.class-stonemill         { background: rgba(117,117,117,0.18); color: #e0e0e0; border-color: #757575; }
+
+/* forge */
+.class-forge.class-header-row td { background: rgba(211,47,47,0.22); border-left: 4px solid #D32F2F; color: #ef9a9a; }
+.class-forge.building-row        { background: rgba(211,47,47,0.08); border-left: 4px solid rgba(211,47,47,0.5); }
+.class-badge.class-forge         { background: rgba(211,47,47,0.18); color: #ef9a9a; border-color: #D32F2F; }
+
+/* smith */
+.class-smith.class-header-row td { background: rgba(183,28,28,0.25); border-left: 4px solid #B71C1C; color: #ffcdd2; }
+.class-smith.building-row        { background: rgba(183,28,28,0.09); border-left: 4px solid rgba(183,28,28,0.5); }
+.class-badge.class-smith         { background: rgba(183,28,28,0.18); color: #ffcdd2; border-color: #B71C1C; }
+
+/* hunter_lodge */
+.class-hunter_lodge.class-header-row td { background: rgba(0,137,123,0.22); border-left: 4px solid #00897B; color: #80cbc4; }
+.class-hunter_lodge.building-row        { background: rgba(0,137,123,0.08); border-left: 4px solid rgba(0,137,123,0.5); }
+.class-badge.class-hunter_lodge         { background: rgba(0,137,123,0.18); color: #80cbc4; border-color: #00897B; }
+
+/* gold_mine */
+.class-gold_mine.class-header-row td { background: rgba(255,193,7,0.18); border-left: 4px solid #FFC107; color: #fff176; }
+.class-gold_mine.building-row        { background: rgba(255,193,7,0.06); border-left: 4px solid rgba(255,193,7,0.5); }
+.class-badge.class-gold_mine         { background: rgba(255,193,7,0.14); color: #fff176; border-color: #FFC107; }
+
+/* housing */
+.class-housing.class-header-row td { background: rgba(63,81,181,0.22); border-left: 4px solid #3F51B5; color: #9fa8da; }
+.class-housing.building-row        { background: rgba(63,81,181,0.08); border-left: 4px solid rgba(63,81,181,0.5); }
+.class-badge.class-housing         { background: rgba(63,81,181,0.18); color: #9fa8da; border-color: #3F51B5; }
+</style>
+{% endblock %}
+
 {% block content %}
 <section class="province-page">
     <header class="province-header">
@@ -9,40 +211,105 @@
     </header>
 
     {% if buildings %}
-    <div class="province-card span-all">
-        <table class="province-resource-table">
+    <div class="province-card span-all buildings-reference">
+
+        {# ── Class colour legend ── #}
+        <div class="class-legend">
+            {% set seen = [] %}
+            {% for b in buildings %}
+                {% if b.class not in seen %}
+                    {% set _ = seen.append(b.class) %}
+                    <span class="class-badge class-{{ b.class }}">
+                        {{ b.class | replace('_', ' ') | title }}
+                    </span>
+                {% endif %}
+            {% endfor %}
+        </div>
+
+        <table class="province-resource-table buildings-table">
             <thead>
                 <tr>
                     <th>Name</th>
-                    <th>Class</th>
                     <th>Tier</th>
-                    <th>Max tier</th>
-                    <th>Cost / tick</th>
-                    <th>Time (ticks)</th>
-                    <th>Upkeep</th>
+                    <th>Workforce</th>
+                    <th>Build Cost / tick</th>
+                    <th>Build Time</th>
+                    <th>Total Cost</th>
+                    <th>Upkeep / tick</th>
                     <th>Benefits</th>
                 </tr>
             </thead>
             <tbody>
+                {% set ns = namespace(last_class='') %}
                 {% for building in buildings %}
-                <tr>
-                    <td>{{ building.name }}</td>
-                    <td>{{ building.class }}</td>
-                    <td>{{ building.tier }}</td>
-                    <td>{{ building.max_tier }}</td>
-                    <td>{{ building.building_cost_per_tick }}</td>
-                    <td>{{ building.building_time_ticks }}</td>
-                    <td>{{ building.upkeep }}</td>
-                    <td>
-                        {% if building.benefits %}
-                            {% for key, value in building.benefits.items() %}
-                                {{ key }}: {{ value }}{% if not loop.last %}, {% endif %}
+
+                    {# ── Class separator row ── #}
+                    {% if building.class != ns.last_class %}
+                        {% set ns.last_class = building.class %}
+                        <tr class="class-header-row class-{{ building.class }}">
+                            <td colspan="8">{{ building.class | replace('_', ' ') | title }}</td>
+                        </tr>
+                    {% endif %}
+
+                    <tr class="building-row class-{{ building.class }}">
+
+                        {# Name #}
+                        <td class="building-name">{{ building.name }}</td>
+
+                        {# Tier X/Y #}
+                        <td class="building-tier">{{ building.tier }}/{{ building.max_tier }}</td>
+
+                        {# Workforce #}
+                        <td class="building-workforce">{{ building.workforce_required | format_number }}</td>
+
+                        {# Build cost per tick #}
+                        <td class="resource-list">
+                            {% for resource, amount in building.building_cost_per_tick.items() %}
+                            <div class="resource-item">
+                                <span class="resource-badge res-{{ resource }}">{{ resource | replace('_', ' ') | title }}</span>
+                                <span class="resource-amount">{{ amount }}</span>
+                            </div>
                             {% endfor %}
-                        {% else %}
-                            —
-                        {% endif %}
-                    </td>
-                </tr>
+                        </td>
+
+                        {# Build time #}
+                        <td class="building-time">{{ building.building_time_ticks }} ticks</td>
+
+                        {# Total cost = cost_per_tick × ticks #}
+                        <td class="resource-list">
+                            {% for resource, amount in building.building_cost_per_tick.items() %}
+                            <div class="resource-item">
+                                <span class="resource-badge res-{{ resource }}">{{ resource | replace('_', ' ') | title }}</span>
+                                <span class="resource-amount">{{ (amount * building.building_time_ticks) | format_number }}</span>
+                            </div>
+                            {% endfor %}
+                        </td>
+
+                        {# Upkeep per tick #}
+                        <td class="resource-list">
+                            {% for resource, amount in building.upkeep.items() %}
+                            <div class="resource-item">
+                                <span class="resource-badge res-{{ resource }}">{{ resource | replace('_', ' ') | title }}</span>
+                                <span class="resource-amount">{{ amount }}</span>
+                            </div>
+                            {% endfor %}
+                        </td>
+
+                        {# Benefits #}
+                        <td class="benefits-list">
+                            {% if building.benefits %}
+                                {% for key, value in building.benefits.items() %}
+                                <div class="benefit-item">
+                                    <span class="benefit-label">{{ key | benefit_label }}</span>
+                                    <span class="benefit-value">{{ value | benefit_value }}</span>
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <span style="color:#666">—</span>
+                            {% endif %}
+                        </td>
+
+                    </tr>
                 {% endfor %}
             </tbody>
         </table>

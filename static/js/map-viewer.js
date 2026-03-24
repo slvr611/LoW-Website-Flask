@@ -480,10 +480,10 @@ document.addEventListener("DOMContentLoaded", () => {
             : `Temp ${temperature} · Veg ${vegetation} · Rock ${rockiness}`;
           const richnessLine = document.createElement("div");
           richnessLine.textContent =
-            `Rich: F ${richness["Food"] ?? "?"} · W ${richness["Wood"] ?? "?"} · ` +
-            `S ${richness["Stone"] ?? "?"} · M ${richness["Mounts"] ?? "?"} · ` +
-            `MO ${richness["Metal Ore"] ?? "?"} · PO ${richness["Precious Ore"] ?? "?"} · ` +
-            `L ${richness["Luxuries"] ?? "?"}`;
+            `Rich: F ${richness["Food"] ?? "-"} · W ${richness["Wood"] ?? "-"} · ` +
+            `S ${richness["Stone"] ?? "-"} · M ${richness["Mounts"] ?? "-"} · ` +
+            `MO ${richness["Metal Ore"] ?? "-"} · PO ${richness["Precious Ore"] ?? "-"} · ` +
+            `L ${richness["Luxuries"] ?? "-"}`;
           text.appendChild(nameLine);
           text.appendChild(statLine);
           text.appendChild(richnessLine);

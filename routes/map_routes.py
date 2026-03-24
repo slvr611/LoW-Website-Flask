@@ -894,7 +894,9 @@ def calculate_richness_mean(temperature, vegetation, rockiness, resource, rules)
 def generate_richness_for_province(details, rules, rng):
     if details.get("is_sea"):
         value = rng.gauss(50, 20)
-        return {"Food": int(clamp(round(value, 0), 0, 100))}
+        food_val = int(clamp(round(value, 0), 0, 100))
+        food_val = max(10, food_val)
+        return {"Food": food_val}
 
     temperature = details.get("base_temperature", 50)
     vegetation = details.get("vegetation", 50)
@@ -903,9 +905,16 @@ def generate_richness_for_province(details, rules, rng):
     stddev = rules.get("stddev", 5)
     richness = {}
     for resource in resources:
+        if resource in ("Tools", "Metal"):
+            continue
         mean = calculate_richness_mean(temperature, vegetation, rockiness, resource, rules)
         value = rng.gauss(mean, stddev)
-        richness[resource] = int(clamp(round(value, 0), 0, 100))
+        resource_val = int(clamp(round(value, 0), 0, 100))
+        if resource == "Food":
+            resource_val = max(10, resource_val)
+        elif resource == "Mounts":
+            resource_val = max(5, resource_val)
+        richness[resource] = resource_val
     return richness
 
 def build_province_adjacency(map_doc):
@@ -1185,10 +1194,14 @@ def province_detail(province_id):
     for name in resource_names:
         stock_val = stockpiles_map.get(name)
         net_val = total_net_map.get(name)
+        if name in richness_map:
+            richness_display = get_int_value(richness_map.get(name))
+        else:
+            richness_display = "-"
         resources.append(
             {
                 "name": name,
-                "richness": get_int_value(richness_map.get(name)),
+                "richness": richness_display,
                 "production": get_int_value(production_map.get(name)),
                 "consumption": get_int_value(consumption_map.get(name)),
                 "local_net_production": get_int_value(local_net_map.get(name)),
@@ -2464,11 +2477,20 @@ def house_detail(house_id):
         resources = []
         for name in resource_names:
             if name == "Food":
-                richness_val = int(round(calculated.get("food", richness_map.get(name, 0))))
+                if "Food" in richness_map or "base_food_richness" in details:
+                    richness_val = int(round(calculated.get("food", richness_map.get(name, 0))))
+                else:
+                    richness_val = "-"
             elif name == "Mounts":
-                richness_val = int(round(calculated.get("mounts", richness_map.get(name, 0))))
+                if "Mounts" in richness_map or "base_mounts_richness" in details:
+                    richness_val = int(round(calculated.get("mounts", richness_map.get(name, 0))))
+                else:
+                    richness_val = "-"
             else:
-                richness_val = int(round(richness_map.get(name, 0)))
+                if name in richness_map:
+                    richness_val = int(round(richness_map.get(name, 0)))
+                else:
+                    richness_val = "-"
             stock_val = stockpiles_map.get(name)
             net_val = resource_flows.get("total_net_production", {}).get(name, 0)
             if isinstance(trade_for_province, dict):
@@ -2480,7 +2502,7 @@ def house_detail(house_id):
             resources.append(
                 {
                     "name": name,
-                    "richness": int(round(richness_val)),
+                    "richness": richness_val,
                     "net": int(round(net_val)),
                     "stockpiles": int(round(stock_val or 0)),
                     "net_class": net_change_class(net_val, stock_val),
