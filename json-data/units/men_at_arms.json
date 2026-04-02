@@ -1,0 +1,14 @@
+{
+  "id": "men_at_arms",
+  "name": "Men-at-Arms",
+  "description": "Professional heavy infantry in full armour. The backbone of a lord's standing force.",
+  "unit_size": 40,
+  "hp_per_unit": 20,
+  "damage_per_unit": 16,
+  "unit_type": "infantry",
+  "weapon": "slashing",
+  "target_enemy_type": "infantry",
+  "training_time_ticks": 7,
+  "training_cost": { "food": 14, "metal": 18, "tools": 4 },
+  "upkeep": { "food": 8, "metal": 4 }
+}

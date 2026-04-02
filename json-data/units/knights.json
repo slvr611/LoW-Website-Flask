@@ -1,0 +1,14 @@
+{
+  "id": "knights",
+  "name": "Knights",
+  "description": "Elite warriors in full plate on barded warhorses. The most powerful mounted unit.",
+  "unit_size": 20,
+  "hp_per_unit": 30,
+  "damage_per_unit": 26,
+  "unit_type": "cavalry",
+  "weapon": "slashing",
+  "target_enemy_type": "infantry",
+  "training_time_ticks": 10,
+  "training_cost": { "food": 20, "mounts": 20, "metal": 30, "tools": 6, "luxuries": 5 },
+  "upkeep": { "food": 12, "mounts": 8, "metal": 4 }
+}

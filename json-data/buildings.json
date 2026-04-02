@@ -66,6 +66,8 @@
     { "name": "Tier 7 Housing", "class": "housing", "tier": 7, "max_tier": 10, "workforce_required": 32000, "building_cost_per_tick": { "planks": 320, "slabs": 320 }, "building_time_ticks": 15, "upkeep": { "planks": 64, "slabs": 64, "tools": 8 }, "benefits": { "population_capacity": 320000 } },
     { "name": "Tier 8 Housing", "class": "housing", "tier": 8, "max_tier": 10, "workforce_required": 64000, "building_cost_per_tick": { "planks": 640, "slabs": 640, "tools": 80 }, "building_time_ticks": 20, "upkeep": { "planks": 128, "slabs": 128, "tools": 16, "metal": 8 }, "benefits": { "population_capacity": 640000 } },
     { "name": "Tier 9 Housing", "class": "housing", "tier": 9, "max_tier": 10, "workforce_required": 128000, "building_cost_per_tick": { "planks": 1280, "slabs": 1280, "tools": 160, "metal": 40 }, "building_time_ticks": 20, "upkeep": { "planks": 256, "slabs": 256, "tools": 32, "metal": 16 }, "benefits": { "population_capacity": 1280000 } },
-    { "name": "Tier 10 Housing", "class": "housing", "tier": 10, "max_tier": 10, "workforce_required": 256000, "building_cost_per_tick": { "planks": 2560, "slabs": 2560, "tools": 320, "metal": 80 }, "building_time_ticks": 20, "upkeep": { "planks": 512, "slabs": 512, "tools": 64, "metal": 32 }, "benefits": { "population_capacity": 2560000 } }
+    { "name": "Tier 10 Housing", "class": "housing", "tier": 10, "max_tier": 10, "workforce_required": 256000, "building_cost_per_tick": { "planks": 2560, "slabs": 2560, "tools": 320, "metal": 80 }, "building_time_ticks": 20, "upkeep": { "planks": 512, "slabs": 512, "tools": 64, "metal": 32 }, "benefits": { "population_capacity": 2560000 } },
+
+    { "name": "Barracks", "class": "barracks", "tier": 1, "max_tier": 1, "workforce_required": 350, "building_cost_per_tick": { "wood": 16, "stone": 14 }, "building_time_ticks": 5, "upkeep": { "food": 5, "wood": 2, "metal": 1 }, "benefits": { "unit_capacity": 100 } }
   ]
 }

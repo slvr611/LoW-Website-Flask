@@ -10,6 +10,12 @@
             <p class="province-house">House: <span>{{ house }}</span></p>
             {% if g.user and g.user.is_admin %}
             <a class="map-btn" href="{{ url_for('map_routes.province_edit', province_id=province_id) }}">Edit Province</a>
+            <form method="post" action="{{ url_for('map_routes.province_reset_temperature', province_id=province_id) }}" style="display:inline;">
+                <button class="map-btn" type="submit">Reset Temperature</button>
+            </form>
+            <form method="post" action="{{ url_for('map_routes.province_reset_richness', province_id=province_id) }}" style="display:inline;">
+                <button class="map-btn" type="submit">Reset Richness</button>
+            </form>
             {% endif %}
         </div>
     </header>
@@ -36,6 +42,12 @@
                     <tr><th>Sea province</th><td>{% if is_sea %}Yes{% else %}No{% endif %}</td></tr>
                     <tr><th>Base temperature</th><td>{{ base_temperature }}</td></tr>
                     <tr><th>Temperature</th><td>{{ temperature }}</td></tr>
+                    <tr>
+                        <th>Season offset</th>
+                        <td>
+                            {% if season_temp_offset >= 0 %}+{% endif %}{{ "%.2f"|format(season_temp_offset) }}&deg;
+                        </td>
+                    </tr>
                     <tr><th>Vegetation</th><td>{{ vegetation }}</td></tr>
                     <tr><th>Rockiness</th><td>{{ rockiness }}</td></tr>
                 </tbody>
@@ -222,16 +234,160 @@
             {% endif %}
         </div>
 
-        <div class="province-card">
+        <div class="province-card span-all">
             <h2>Military Units</h2>
-            {% if units %}
-            <ul class="province-list">
-                {% for unit in units %}
-                <li>{{ unit }}</li>
-                {% endfor %}
-            </ul>
+            <div class="province-building-summary">
+                {% set training_capacity = building_benefits.get('unit_capacity', 0) %}
+                {% set training_in_queue = units_in_training | sum(attribute='count') %}
+                <p>
+                    <strong>Training capacity:</strong>
+                    {% if training_capacity %}
+                    {{ training_in_queue }} / {{ training_capacity }} units in queue
+                    {% else %}
+                    <span class="empty-state">No Barracks &mdash; cannot train units</span>
+                    {% endif %}
+                </p>
+                {% if units_upkeep %}
+                <p><strong>Total upkeep per tick:</strong>
+                    {% for res, amt in units_upkeep.items() %}{{ res }} {{ amt }}{% if not loop.last %}, {% endif %}{% endfor %}
+                </p>
+                {% endif %}
+            </div>
+
+            {% if units_stationed or units_in_training %}
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Unit</th>
+                        <th>Type</th>
+                        <th>Count</th>
+                        <th>Status</th>
+                        <th>Resources</th>
+                        {% if is_owner %}<th>Actions</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for unit in units_stationed %}
+                    <tr>
+                        <td><strong>{{ unit.name }}</strong></td>
+                        <td>{{ unit.unit_type | capitalize }}</td>
+                        <td>{{ unit.count }}</td>
+                        <td><span class="unit-status-badge unit-status-active">Active</span></td>
+                        <td>
+                            <div class="unit-resource-block">
+                                <span class="unit-resource-label">Upkeep / 100 men</span>
+                                <span>{% for res, amt in unit.upkeep_per_100.items() %}{{ res }} {{ amt }}{% if not loop.last %}, {% endif %}{% endfor %}{% if not unit.upkeep_per_100 %}&mdash;{% endif %}</span>
+                            </div>
+                        </td>
+                        {% if is_owner %}
+                        <td class="unit-action-cell">
+                            <div class="unit-action-block">
+                                <span class="unit-action-label">Disband</span>
+                                <form class="unit-action-form command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                                    <input type="hidden" name="command_type" value="disband_unit">
+                                    <input type="hidden" name="unit_id" value="{{ unit.id }}">
+                                    <input type="number" name="count" min="1" max="{{ unit.count }}" value="1" style="width:3.5rem;">
+                                    <button class="map-btn" type="submit">Queue</button>
+                                </form>
+                            </div>
+                            <div class="unit-action-block">
+                                <span class="unit-action-label">Move to</span>
+                                <form class="unit-action-form command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                                    <input type="hidden" name="command_type" value="move_unit">
+                                    <input type="hidden" name="unit_id" value="{{ unit.id }}">
+                                    <input type="number" name="count" min="1" max="{{ unit.count }}" value="1" style="width:3.5rem;">
+                                    <select name="to_province_id">
+                                        {% for p in all_provinces %}{% if p.id != province_id %}
+                                        <option value="{{ p.id }}">{{ p.name }}</option>
+                                        {% endif %}{% endfor %}
+                                    </select>
+                                    <button class="map-btn" type="submit">Queue</button>
+                                </form>
+                            </div>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                    {% for entry in units_in_training %}
+                    <tr>
+                        <td><strong>{{ entry.name }}</strong></td>
+                        <td>{{ entry.unit_type | capitalize }}</td>
+                        <td>{{ entry.count }}</td>
+                        <td><span class="unit-status-badge unit-status-training">Training &mdash; {{ entry.remaining_ticks }} tick{{ 's' if entry.remaining_ticks != 1 else '' }} left</span></td>
+                        <td>
+                            <div class="unit-resource-block">
+                                <span class="unit-resource-label">Training cost</span>
+                                <span>{% for res, amt in entry.training_cost.items() %}{{ res }} {{ amt }}{% if not loop.last %}, {% endif %}{% endfor %}{% if not entry.training_cost %}&mdash;{% endif %}</span>
+                            </div>
+                        </td>
+                        {% if is_owner %}
+                        <td class="unit-action-cell"><span class="empty-state">&mdash;</span></td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
             {% else %}
-            <p class="empty-state">No units stationed.</p>
+            <p class="empty-state">No units stationed or in training.</p>
+            {% endif %}
+
+            {% if is_owner and building_benefits.get('unit_capacity', 0) > 0 %}
+            <div class="province-unit-train-panel">
+                <h3>Train Units</h3>
+                <form class="command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                    <input type="hidden" name="command_type" value="train_unit">
+                    <div class="province-form-row">
+                        <label for="train-unit-select">Unit</label>
+                        <select name="unit_id" id="train-unit-select">
+                            {% for unit in unit_catalog %}
+                            <option value="{{ unit.id }}"
+                                data-ticks="{{ unit.training_time_ticks }}"
+                                data-cost="{{ unit.training_cost | tojson }}"
+                                data-upkeep="{{ unit.upkeep | tojson }}">
+                                {{ unit.name }} ({{ unit.unit_type | capitalize }}, {{ unit.training_time_ticks }} ticks)
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="province-form-row">
+                        <label for="train-unit-count">Count</label>
+                        <input type="number" name="count" id="train-unit-count" min="1" value="1" style="width:6rem;">
+                    </div>
+                    <div id="train-unit-preview" class="province-building-summary" style="min-height:1.5em; margin-bottom:0.75rem;"></div>
+                    <button class="map-btn" type="submit">Queue training</button>
+                </form>
+            </div>
+            <script>
+            (function() {
+                var sel = document.getElementById("train-unit-select");
+                var countInput = document.getElementById("train-unit-count");
+                var preview = document.getElementById("train-unit-preview");
+                if (!sel || !preview) return;
+                function fmtResources(obj, multiplier) {
+                    var entries = Object.entries(obj);
+                    if (!entries.length) return "\u2014";
+                    return entries.map(function(e) {
+                        return e[0].replace(/_/g, " ").replace(/\b\w/g, function(c) { return c.toUpperCase(); }) + " " + Math.round(e[1] * multiplier);
+                    }).join(", ");
+                }
+                function update() {
+                    var opt = sel.options[sel.selectedIndex];
+                    if (!opt) { preview.innerHTML = ""; return; }
+                    var ticks = opt.dataset.ticks || "?";
+                    var count = parseInt(countInput.value) || 1;
+                    var cost = {}, upkeep = {};
+                    try { cost = JSON.parse(opt.dataset.cost); } catch(e) {}
+                    try { upkeep = JSON.parse(opt.dataset.upkeep); } catch(e) {}
+                    preview.innerHTML =
+                        "<strong>Training:</strong> " + ticks + " tick" + (ticks != 1 ? "s" : "") +
+                        " &nbsp;&mdash;&nbsp; <strong>Cost (x" + count + "):</strong> " + fmtResources(cost, count) +
+                        " &nbsp;&mdash;&nbsp; <strong>Upkeep/tick:</strong> " + fmtResources(upkeep, count);
+                }
+                sel.addEventListener("change", update);
+                countInput.addEventListener("input", update);
+                update();
+            })();
+            </script>
             {% endif %}
         </div>
     </section>

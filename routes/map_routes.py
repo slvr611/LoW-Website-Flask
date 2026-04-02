@@ -27,6 +27,8 @@ MIGRATION_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), 
 TRADE_RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "trade_rules.json")
 TRADE_PRICES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "json-data", "trade_prices.json")
 
+from helpers.units_helper import load_all_units
+
 def slugify(text):
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", str(text).strip().lower())
     return cleaned.strip("-") or "house"
@@ -623,8 +625,7 @@ def calculate_prosperity_gain_per_tick(details, stability=None, resource_flows=N
     return gain - penalty
 
 def calculate_temperature(details):
-    base = details.get("base_temperature", 50)
-    return base
+    return details.get("temperature", details.get("base_temperature", 50))
 
 def temperature_multiplier(rules, temperature, resource_key):
     points = rules.get("temperature_points", {})
@@ -794,6 +795,25 @@ def calculate_resource_flows(details, building_effects):
             except (TypeError, ValueError):
                 continue
             consumption[resource_key] = consumption.get(resource_key, 0) + amount
+
+    all_unit_defs = load_all_units()
+    units_stationed = details.get("units") if isinstance(details.get("units"), dict) else {}
+    for unit_id, unit_count in units_stationed.items():
+        unit_def = all_unit_defs.get(unit_id)
+        if not unit_def or not unit_count:
+            continue
+        try:
+            unit_count = float(unit_count)
+        except (TypeError, ValueError):
+            continue
+        for res_key, res_val in unit_def.get("upkeep", {}).items():
+            rkey = normalize_resource_key(res_key)
+            if not rkey:
+                continue
+            try:
+                consumption[rkey] = consumption.get(rkey, 0) + float(res_val) * unit_count
+            except (TypeError, ValueError):
+                pass
 
     consumption = {key: int(round(value)) for key, value in consumption.items()}
 
@@ -1358,10 +1378,86 @@ def province_detail(province_id):
     ]
     all_provinces.sort(key=lambda item: item.get("name", item.get("id", "")))
 
+    type_order = {"infantry": 0, "cavalry": 1, "ranged": 2, "support": 3}
+    all_unit_defs = load_all_units()
+    units_stationed_raw = details.get("units") if isinstance(details.get("units"), dict) else {}
+    units_state_raw = details.get("units_state") if isinstance(details.get("units_state"), list) else []
+
+    units_stationed = []
+    units_upkeep = {}
+    for uid, ucount in units_stationed_raw.items():
+        udef = all_unit_defs.get(uid)
+        if not udef or not ucount:
+            continue
+        try:
+            ucount = int(ucount)
+        except (TypeError, ValueError):
+            continue
+        unit_upkeep_total = {
+            normalize_resource_key(k): int(round(float(v) * ucount))
+            for k, v in udef.get("upkeep", {}).items()
+            if normalize_resource_key(k)
+        }
+        unit_size = udef.get("unit_size", 1) or 1
+        unit_upkeep_per_100 = {
+            normalize_resource_key(k): round(float(v) / unit_size * 100, 1)
+            for k, v in udef.get("upkeep", {}).items()
+            if normalize_resource_key(k)
+        }
+        units_stationed.append({
+            "id": uid,
+            "name": udef.get("name", uid),
+            "count": ucount,
+            "unit_type": udef.get("unit_type"),
+            "weapon": udef.get("weapon"),
+            "unit_size": unit_size,
+            "upkeep": unit_upkeep_total,
+            "upkeep_per_100": unit_upkeep_per_100,
+        })
+        for res, amt in unit_upkeep_total.items():
+            units_upkeep[res] = units_upkeep.get(res, 0) + amt
+    units_stationed.sort(key=lambda u: (type_order.get(u["unit_type"], 99), u["name"]))
+
+    units_in_training = []
+    for entry in units_state_raw:
+        uid = entry.get("unit_id")
+        udef = all_unit_defs.get(uid) if uid else None
+        if not udef:
+            continue
+        count = entry.get("count", 1)
+        training_cost = {
+            normalize_resource_key(k): int(round(float(v) * count))
+            for k, v in udef.get("training_cost", {}).items()
+            if normalize_resource_key(k)
+        }
+        units_in_training.append({
+            "id": uid,
+            "name": udef.get("name", uid),
+            "count": count,
+            "remaining_ticks": entry.get("remaining_ticks", 0),
+            "unit_type": udef.get("unit_type"),
+            "training_cost": training_cost,
+        })
+
+    unit_catalog = sorted(
+        all_unit_defs.values(),
+        key=lambda u: (type_order.get(u.get("unit_type"), 99), u.get("name", ""))
+    )
+
+    season_doc = mongo.db.global_modifiers.find_one({"name": "global_modifiers"}) or {}
+    season_temp_offset = round(float(season_doc.get("season_temp_offset", 0.0)), 2)
+    season_trend = round(float(season_doc.get("season_trend", 0.0)), 4)
+    season_nudge_dir = int(season_doc.get("season_nudge_dir", 1))
+    season_breakpoint = round(float(season_doc.get("season_breakpoint", BP_MAX)), 2)
+
     return render_template(
         "province_detail.html",
         province_id=province_id,
         province_name=details.get("name") or province.get("name") or province_id,
+        season_temp_offset=season_temp_offset,
+        season_trend=season_trend,
+        season_nudge_dir=season_nudge_dir,
+        season_breakpoint=season_breakpoint,
         house=details.get("house", defaults["house"]),
         house_capital=capital.get("name") if capital else None,
         distance_to_capital=distance_to_capital,
@@ -1401,7 +1497,10 @@ def province_detail(province_id):
         building_benefits=building_effects.get("benefits", {}),
         building_upkeep=round_dict_values(building_effects.get("upkeep")),
         building_costs=round_dict_values(building_effects.get("build_cost")),
-        units=details.get("units") if isinstance(details.get("units"), list) else defaults["units"],
+        units_stationed=units_stationed,
+        units_in_training=units_in_training,
+        units_upkeep=units_upkeep,
+        unit_catalog=unit_catalog,
         is_owner=is_owner,
         building_options=building_names,
         building_catalog=building_catalog,
@@ -1457,6 +1556,28 @@ def province_queue_command(province_id):
             flash("Building name is required for this command.")
             return redirect(url_for("map_routes.province_detail", province_id=province_id))
         payload["building_name"] = building_name
+    elif command_type == "train_unit":
+        unit_id = request.form.get("unit_id")
+        count = get_int(request.form.get("count"), 1)
+        if not unit_id or count < 1:
+            flash("Unit type and count are required.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        payload.update({"unit_id": unit_id, "count": count})
+    elif command_type == "disband_unit":
+        unit_id = request.form.get("unit_id")
+        count = get_int(request.form.get("count"), 1)
+        if not unit_id or count < 1:
+            flash("Unit type and count are required.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        payload.update({"unit_id": unit_id, "count": count})
+    elif command_type == "move_unit":
+        unit_id = request.form.get("unit_id")
+        count = get_int(request.form.get("count"), 1)
+        to_province_id = request.form.get("to_province_id")
+        if not unit_id or count < 1 or not to_province_id:
+            flash("Unit type, count, and destination province are required.")
+            return redirect(url_for("map_routes.province_detail", province_id=province_id))
+        payload.update({"unit_id": unit_id, "count": count, "to_province_id": to_province_id})
     else:
         flash("Unknown command type.")
         return redirect(url_for("map_routes.province_detail", province_id=province_id))
@@ -1602,6 +1723,93 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
             )
             return build_command_result("completed", f"{building_name} dismantled.")
 
+    if command_type == "train_unit":
+        unit_id = payload.get("unit_id")
+        count = get_int(payload.get("count"), 1)
+        if not unit_id or count < 1:
+            return build_command_result("failed", "Unit type and count are required.")
+        all_unit_defs = load_all_units()
+        unit_def = all_unit_defs.get(unit_id)
+        if not unit_def:
+            return build_command_result("failed", f"Unknown unit type: {unit_id}.")
+        building_effects = calculate_building_effects(details)
+        unit_capacity = get_int(building_effects.get("benefits", {}).get("unit_capacity"), 0)
+        if unit_capacity <= 0:
+            return build_command_result("failed", "This province has no Barracks. Build one before training units.")
+        units_state = details.get("units_state") if isinstance(details.get("units_state"), list) else []
+        current_training = sum(get_int(e.get("count"), 0) for e in units_state)
+        if current_training + count > unit_capacity:
+            available = max(0, unit_capacity - current_training)
+            return build_command_result(
+                "failed",
+                f"Not enough training capacity (capacity: {unit_capacity}, in use: {current_training}, available: {available})."
+            )
+        training_ticks = get_int(unit_def.get("training_time_ticks"), 1)
+        units_state.append({"unit_id": unit_id, "count": count, "remaining_ticks": training_ticks})
+        mongo.db.province_details.update_one(
+            {"id": province_id},
+            {"$set": {"units_state": units_state}},
+            upsert=True,
+        )
+        return build_command_result("completed", f"Training {count}x {unit_def.get('name', unit_id)} queued ({training_ticks} ticks).")
+
+    if command_type == "disband_unit":
+        unit_id = payload.get("unit_id")
+        count = get_int(payload.get("count"), 1)
+        if not unit_id or count < 1:
+            return build_command_result("failed", "Unit type and count are required.")
+        units_map = details.get("units") if isinstance(details.get("units"), dict) else {}
+        current = get_int(units_map.get(unit_id), 0)
+        if current < count:
+            return build_command_result("failed", f"Not enough units to disband (have {current}, requested {count}).")
+        new_count = current - count
+        if new_count <= 0:
+            units_map.pop(unit_id, None)
+        else:
+            units_map[unit_id] = new_count
+        mongo.db.province_details.update_one(
+            {"id": province_id},
+            {"$set": {"units": units_map}},
+            upsert=True,
+        )
+        return build_command_result("completed", f"Disbanded {count}x {unit_id}.")
+
+    if command_type == "move_unit":
+        unit_id = payload.get("unit_id")
+        count = get_int(payload.get("count"), 1)
+        to_province_id = payload.get("to_province_id")
+        if not unit_id or count < 1 or not to_province_id:
+            return build_command_result("failed", "Unit type, count, and destination province are required.")
+        units_map = details.get("units") if isinstance(details.get("units"), dict) else {}
+        current = get_int(units_map.get(unit_id), 0)
+        if current < count:
+            return build_command_result("failed", f"Not enough units to move (have {current}, requested {count}).")
+        dest_details = mongo.db.province_details.find_one({"id": to_province_id}) or {}
+        if not dest_details:
+            return build_command_result("failed", "Destination province not found.")
+        house_name = command.get("house_name")
+        if house_name and dest_details.get("house") != house_name:
+            return build_command_result("failed", "Destination province is not controlled by your house.")
+        new_count = current - count
+        if new_count <= 0:
+            units_map.pop(unit_id, None)
+        else:
+            units_map[unit_id] = new_count
+        mongo.db.province_details.update_one(
+            {"id": province_id},
+            {"$set": {"units": units_map}},
+            upsert=True,
+        )
+        dest_units = dest_details.get("units") if isinstance(dest_details.get("units"), dict) else {}
+        dest_units[unit_id] = get_int(dest_units.get(unit_id), 0) + count
+        mongo.db.province_details.update_one(
+            {"id": to_province_id},
+            {"$set": {"units": dest_units}},
+            upsert=True,
+        )
+        dest_name = dest_details.get("name") or to_province_id
+        return build_command_result("completed", f"Moved {count}x {unit_id} to {dest_name}.")
+
     return build_command_result("failed", "Unknown command type.")
 
 def run_house_command_tick():
@@ -1640,6 +1848,73 @@ def run_house_command_tick():
             },
         )
     return counts
+
+BASE_NUDGE     = 0.075
+TREND_FRACTION = 0.20
+NUDGE_STD_DEV  = 0.225
+BP_MIN         = 15.0
+BP_MAX         = 25.0
+
+def run_season_tick():
+    mod_doc = mongo.db.global_modifiers.find_one({"name": "global_modifiers"}) or {}
+
+    temp_offset   = float(mod_doc.get("season_temp_offset", 0.0))
+    trend         = float(mod_doc.get("season_trend", 0.0))
+    nudge_dir     = int(mod_doc.get("season_nudge_dir", 1))
+    breakpoint_val = float(mod_doc.get("season_breakpoint", random.uniform(BP_MIN, BP_MAX)))
+
+    # Drift the trend: directed nudge + proportional drag + gaussian noise
+    trend += (nudge_dir * BASE_NUDGE) - (TREND_FRACTION * trend) + random.gauss(0, NUDGE_STD_DEV)
+
+    # Apply the trend to the global offset
+    temp_offset += trend
+
+    # Check whether the current breakpoint has been crossed; only nudgeDir changes
+    if nudge_dir == 1 and temp_offset >= breakpoint_val:
+        nudge_dir = -1
+        breakpoint_val = -random.uniform(BP_MIN, BP_MAX)
+    elif nudge_dir == -1 and temp_offset <= breakpoint_val:
+        nudge_dir = 1
+        breakpoint_val = random.uniform(BP_MIN, BP_MAX)
+
+    mongo.db.global_modifiers.update_one(
+        {"name": "global_modifiers"},
+        {"$set": {
+            "season_temp_offset": round(temp_offset, 4),
+            "season_trend":       round(trend, 6),
+            "season_nudge_dir":   nudge_dir,
+            "season_breakpoint":  round(breakpoint_val, 4),
+        }},
+        upsert=True,
+    )
+
+    mongo.db.season_history.insert_one({
+        "temp_offset": round(temp_offset, 4),
+        "trend":       round(trend, 6),
+        "nudge_dir":   nudge_dir,
+        "created_at":  datetime.datetime.utcnow(),
+    })
+
+    # Update every province's temperature to base + seasonal offset
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0, "id": 1, "base_temperature": 1}))
+    updated = 0
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        base_temp = float(details.get("base_temperature", 50))
+        new_temp = round(base_temp + temp_offset, 2)
+        mongo.db.province_details.update_one(
+            {"id": pid},
+            {"$set": {"temperature": new_temp}},
+        )
+        updated += 1
+
+    return {
+        "updated": updated,
+        "temp_offset": round(temp_offset, 2),
+        "trend": round(trend, 4),
+    }
 
 def run_resource_tick():
     defaults = load_schema_defaults()
@@ -1873,6 +2148,47 @@ def run_building_tick():
             updated += 1
     return {"updated": updated, "completed": completed}
 
+def run_unit_training_tick():
+    all_unit_defs = load_all_units()
+    all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
+    updated = 0
+    completed = 0
+    for details in all_details:
+        pid = details.get("id")
+        if not pid:
+            continue
+        units_state = details.get("units_state") if isinstance(details.get("units_state"), list) else []
+        if not units_state:
+            continue
+        units_map = details.get("units") if isinstance(details.get("units"), dict) else {}
+        changed = False
+        remaining_state = []
+        for entry in units_state:
+            unit_id = entry.get("unit_id")
+            count = get_int(entry.get("count"), 1)
+            remaining = entry.get("remaining_ticks")
+            unit_def = all_unit_defs.get(unit_id) if unit_id else None
+            if not unit_def:
+                continue
+            if not isinstance(remaining, (int, float)):
+                remaining = get_int(unit_def.get("training_time_ticks"), 1)
+            remaining = max(0, int(round(remaining)) - 1)
+            changed = True
+            if remaining <= 0:
+                units_map[unit_id] = get_int(units_map.get(unit_id), 0) + count
+                completed += count
+            else:
+                entry["remaining_ticks"] = remaining
+                remaining_state.append(entry)
+        if changed:
+            mongo.db.province_details.update_one(
+                {"id": pid},
+                {"$set": {"units": units_map, "units_state": remaining_state}},
+                upsert=True,
+            )
+            updated += 1
+    return {"updated": updated, "completed": completed}
+
 def run_migration_tick():
     all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
     map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
@@ -1963,10 +2279,12 @@ def run_tick_job(app, job_id, selected, requested_by=None):
             {"$set": {"status": "running", "started_at": start_time}},
         )
         order = [
+            ("season", "Season Tick"),
             ("resource", "Resource Tick"),
             ("population", "Population Tick"),
             ("prosperity", "Prosperity Tick"),
             ("building", "Building Tick"),
+            ("military", "Military Tick"),
             ("command", "Command Tick"),
             ("trade", "Trade Tick"),
             ("migration", "Migration Tick"),
@@ -1976,7 +2294,18 @@ def run_tick_job(app, job_id, selected, requested_by=None):
             for key, label in order:
                 if key not in selected:
                     continue
-                if key == "resource":
+                if key == "season":
+                    outcome = run_season_tick()
+                    results.append({
+                        "label": label,
+                        "status": "complete",
+                        "message": (
+                            f"{outcome.get('updated', 0)} provinces updated. "
+                            f"Global temp offset: {outcome.get('temp_offset', 0):+.2f}\u00b0, "
+                            f"trend: {outcome.get('trend', 0):+.4f}\u00b0/tick"
+                        ),
+                    })
+                elif key == "resource":
                     outcome = run_resource_tick()
                     results.append({"label": label, "status": "complete", "message": f"{outcome.get('updated', 0)} provinces updated."})
                 elif key == "population":
@@ -1992,6 +2321,15 @@ def run_tick_job(app, job_id, selected, requested_by=None):
                             "label": label,
                             "status": "complete",
                             "message": f"{outcome.get('completed', 0)} buildings finished in {outcome.get('updated', 0)} provinces.",
+                        }
+                    )
+                elif key == "military":
+                    outcome = run_unit_training_tick()
+                    results.append(
+                        {
+                            "label": label,
+                            "status": "complete",
+                            "message": f"{outcome.get('completed', 0)} units finished training in {outcome.get('updated', 0)} provinces.",
                         }
                     )
                 elif key == "command":
@@ -2300,7 +2638,29 @@ def province_edit(province_id):
             if status not in ("construction", "upgrading", "finished"):
                 status = "finished"
             buildings_state.append({"name": building_name, "status": status})
-        units = [item.strip() for item in request.form.get("units", "").splitlines() if item.strip()]
+        unit_stationed_ids = request.form.getlist("unit_stationed_id")
+        unit_stationed_counts = request.form.getlist("unit_stationed_count")
+        units_dict = {}
+        for idx, uid in enumerate(unit_stationed_ids):
+            uid = uid.strip()
+            if not uid:
+                continue
+            count = get_int(unit_stationed_counts[idx] if idx < len(unit_stationed_counts) else 0, 0)
+            if count > 0:
+                units_dict[uid] = units_dict.get(uid, 0) + count
+
+        unit_training_ids = request.form.getlist("unit_training_id")
+        unit_training_counts = request.form.getlist("unit_training_count")
+        unit_training_ticks_list = request.form.getlist("unit_training_ticks")
+        units_state_list = []
+        for idx, uid in enumerate(unit_training_ids):
+            uid = uid.strip()
+            if not uid:
+                continue
+            count = get_int(unit_training_counts[idx] if idx < len(unit_training_counts) else 1, 1)
+            ticks = get_int(unit_training_ticks_list[idx] if idx < len(unit_training_ticks_list) else 0, 0)
+            if count > 0:
+                units_state_list.append({"unit_id": uid, "count": count, "remaining_ticks": max(0, ticks)})
 
         richness_map = build_metric(richness_vals)
         if "Food" in richness_map:
@@ -2334,7 +2694,8 @@ def province_edit(province_id):
             "stockpiles": build_metric(stockpiles_vals),
             "buildings_state": buildings_state,
             "buildings": [item["name"] for item in buildings_state],
-            "units": units,
+            "units": units_dict,
+            "units_state": units_state_list,
         }
 
         mongo.db.province_details.update_one({"id": province_id}, {"$set": payload}, upsert=True)
@@ -2410,6 +2771,21 @@ def province_edit(province_id):
     for _ in range(5):
         building_rows.append({"name": "", "status": "finished"})
 
+    edit_type_order = {"infantry": 0, "cavalry": 1, "ranged": 2, "support": 3}
+    all_unit_defs_edit = load_all_units()
+    unit_catalog_edit = sorted(
+        all_unit_defs_edit.values(),
+        key=lambda u: (edit_type_order.get(u.get("unit_type"), 99), u.get("name", ""))
+    )
+    units_stationed_edit = details.get("units") if isinstance(details.get("units"), dict) else {}
+    unit_rows = [{"id": uid, "count": count} for uid, count in units_stationed_edit.items()]
+    for _ in range(3):
+        unit_rows.append({"id": "", "count": ""})
+    units_state_edit = details.get("units_state") if isinstance(details.get("units_state"), list) else []
+    unit_training_rows = list(units_state_edit)
+    for _ in range(2):
+        unit_training_rows.append({"unit_id": "", "count": "", "remaining_ticks": ""})
+
     return render_template(
         "province_edit.html",
         province_id=province_id,
@@ -2429,7 +2805,9 @@ def province_edit(province_id):
         resources=resources,
         building_rows=building_rows,
         building_options=building_names,
-        units="\n".join(details.get("units", defaults.get("units", []))),
+        unit_rows=unit_rows,
+        unit_training_rows=unit_training_rows,
+        unit_catalog=unit_catalog_edit,
     )
 
 @map_routes.route("/houses")
@@ -2598,6 +2976,74 @@ def house_edit(house_id):
     house["crest_display_url"] = get_house_crest_url(house)
     return render_template("house_edit.html", house=house, controlled_provinces=controlled, houses=houses, players=players)
 
+@map_routes.route("/province/<province_id>/reset-temperature", methods=["POST"])
+def province_reset_temperature(province_id):
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    vertices = {v.get("id"): v for v in map_doc.get("vertices", []) if isinstance(v, dict) and v.get("id")}
+    edges = {e.get("id"): e for e in map_doc.get("edges", []) if isinstance(e, dict) and e.get("id")}
+    provinces = {p.get("id"): p for p in map_doc.get("provinces", []) if isinstance(p, dict)}
+    province = provinces.get(province_id)
+    if not province:
+        abort(404)
+    avg_y = province_average_y(province, vertices, edges)
+    if avg_y is None:
+        flash("Could not calculate temperature: no vertex data.")
+        return redirect(url_for("map_routes.province_detail", province_id=province_id))
+    avg_y = clamp(avg_y, 0, 1)
+    base_temp = int(round(10 + (60 - 10) * avg_y))
+    mongo.db.province_details.update_one(
+        {"id": province_id},
+        {"$set": {"base_temperature": base_temp, "temperature": base_temp}},
+        upsert=True,
+    )
+    flash(f"Temperature reset to {base_temp}.")
+    return redirect(url_for("map_routes.province_detail", province_id=province_id))
+
+
+@map_routes.route("/province/<province_id>/reset-richness", methods=["POST"])
+def province_reset_richness(province_id):
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    defaults = load_schema_defaults()
+    excluded = {"Metal", "Tools"}
+    rules = load_richness_rules()
+    if not rules.get("resources"):
+        resource_list = defaults.get("resources", [])
+        if not isinstance(resource_list, list):
+            resource_list = []
+        rules["resources"] = [res for res in resource_list if res not in excluded]
+    details = mongo.db.province_details.find_one({"id": province_id}) or {}
+    if not details:
+        abort(404)
+    merged = defaults.copy()
+    merged.update(details)
+    rng = random.Random()
+    richness = generate_richness_for_province(merged, rules, rng)
+    if details.get("richness") and isinstance(details.get("richness"), dict) and not merged.get("is_sea"):
+        for keep in excluded:
+            if keep in details["richness"]:
+                richness[keep] = details["richness"][keep]
+    base_food_richness = int(round(richness.get("Food", merged.get("base_food_richness", 0))))
+    base_mounts_richness = 0 if merged.get("is_sea") else int(
+        round(richness.get("Mounts", merged.get("base_mounts_richness", 0)))
+    )
+    mongo.db.province_details.update_one(
+        {"id": province_id},
+        {
+            "$set": {
+                "richness": richness,
+                "base_food_richness": base_food_richness,
+                "base_mounts_richness": base_mounts_richness,
+            }
+        },
+        upsert=True,
+    )
+    flash("Richness reset.")
+    return redirect(url_for("map_routes.province_detail", province_id=province_id))
+
+
 @map_routes.route("/admin/provinces/assign-temperature", methods=["GET", "POST"])
 def assign_province_temperatures():
     if not g.user or not g.user.get("is_admin"):
@@ -2629,6 +3075,33 @@ def assign_province_temperatures():
 def buildings_list():
     buildings = load_buildings()
     return render_template("buildings_list.html", buildings=buildings)
+
+@map_routes.route("/units")
+def units_list():
+    all_unit_defs = load_all_units()
+    units = []
+    for unit_def in sorted(all_unit_defs.values(), key=lambda u: (u.get("unit_type", ""), u.get("name", ""))):
+        unit_size = unit_def.get("unit_size", 1) or 1
+        upkeep_per_100 = {
+            k: round(float(v) / unit_size * 100, 1)
+            for k, v in unit_def.get("upkeep", {}).items()
+        }
+        training_cost = unit_def.get("training_cost", {})
+        units.append({
+            "id": unit_def.get("id"),
+            "name": unit_def.get("name"),
+            "description": unit_def.get("description", ""),
+            "unit_type": unit_def.get("unit_type"),
+            "weapon": unit_def.get("weapon"),
+            "target_enemy_type": unit_def.get("target_enemy_type"),
+            "unit_size": unit_size,
+            "hp_per_unit": unit_def.get("hp_per_unit"),
+            "damage_per_unit": unit_def.get("damage_per_unit"),
+            "training_time_ticks": unit_def.get("training_time_ticks"),
+            "training_cost": training_cost,
+            "upkeep_per_100": upkeep_per_100,
+        })
+    return render_template("units_list.html", units=units)
 
 @map_routes.route("/admin/provinces/assign-richness", methods=["GET", "POST"])
 def assign_province_richness():
@@ -3157,6 +3630,23 @@ def tick_migration_routes():
     else:
         flash("Migration tick complete: 0 routes.")
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
+
+@map_routes.route("/admin/season")
+def season_admin():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    mod_doc = mongo.db.global_modifiers.find_one({"name": "global_modifiers"}) or {}
+    current = {
+        "temp_offset": round(float(mod_doc.get("season_temp_offset", 0.0)), 2),
+        "trend":       round(float(mod_doc.get("season_trend", 0.0)), 4),
+        "nudge_dir":   int(mod_doc.get("season_nudge_dir", 1)),
+        "breakpoint":  round(float(mod_doc.get("season_breakpoint", BP_MAX)), 2),
+    }
+    history = list(
+        mongo.db.season_history.find({}, {"_id": 0, "temp_offset": 1, "trend": 1, "nudge_dir": 1})
+        .sort("created_at", 1)
+    )
+    return render_template("season_admin.html", current=current, history=history)
 
 @map_routes.route("/admin/trade-routes")
 def trade_routes_overview():

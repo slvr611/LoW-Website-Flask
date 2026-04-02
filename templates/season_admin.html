@@ -1,0 +1,148 @@
+{% extends "layout.html" %}
+
+{% block title %}Season Climate{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Season Climate</h1>
+        <p class="province-house">Global temperature offset history and current state.</p>
+    </header>
+
+    <div class="province-card">
+        <h2>Current State</h2>
+        <table class="province-table">
+            <tbody>
+                <tr>
+                    <th>Global offset</th>
+                    <td>{% if current.temp_offset >= 0 %}+{% endif %}{{ "%.2f"|format(current.temp_offset) }}&deg;</td>
+                </tr>
+                <tr>
+                    <th>Trend (velocity)</th>
+                    <td>{% if current.trend >= 0 %}+{% endif %}{{ "%.4f"|format(current.trend) }}&deg;/tick</td>
+                </tr>
+                <tr>
+                    <th>Phase</th>
+                    <td>{% if current.nudge_dir == 1 %}Warming{% else %}Cooling{% endif %}</td>
+                </tr>
+                <tr>
+                    <th>Phase target</th>
+                    <td>{% if current.breakpoint >= 0 %}+{% endif %}{{ "%.2f"|format(current.breakpoint) }}&deg;</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="province-card">
+        <h2>Temperature Offset History</h2>
+        {% if history %}
+        <canvas id="season-chart" style="width:100%;max-height:400px;"></canvas>
+        {% else %}
+        <p class="empty-state">No history yet. Run a Season Tick to begin recording.</p>
+        {% endif %}
+    </div>
+</section>
+
+{% if history %}
+<script>
+(function () {
+    const raw = {{ history | tojson }};
+    const labels = raw.map((_, i) => i + 1);
+    const offsets = raw.map(d => d.temp_offset);
+    const trends  = raw.map(d => d.trend);
+
+    // Background segments shaded by warming/cooling phase
+    const phasePlugin = {
+        id: "phaseBackground",
+        beforeDraw(chart) {
+            const { ctx, chartArea, scales } = chart;
+            if (!chartArea) return;
+            const xScale = scales.x;
+            const yTop    = chartArea.top;
+            const yBottom = chartArea.bottom;
+            ctx.save();
+            for (let i = 0; i < raw.length; i++) {
+                const x0 = xScale.getPixelForValue(i + 1);
+                const x1 = i + 1 < raw.length ? xScale.getPixelForValue(i + 2) : chartArea.right;
+                ctx.fillStyle = raw[i].nudge_dir === 1
+                    ? "rgba(255, 120, 80, 0.07)"
+                    : "rgba(80, 160, 255, 0.07)";
+                ctx.fillRect(x0, yTop, x1 - x0, yBottom - yTop);
+            }
+            ctx.restore();
+        }
+    };
+
+    const ctx = document.getElementById("season-chart").getContext("2d");
+    new Chart(ctx, {
+        type: "line",
+        plugins: [phasePlugin],
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: "Global temp offset (°)",
+                    data: offsets,
+                    borderColor: "#e07040",
+                    backgroundColor: "transparent",
+                    borderWidth: 2,
+                    pointRadius: raw.length > 200 ? 0 : 2,
+                    tension: 0.3,
+                    yAxisID: "yOffset",
+                },
+                {
+                    label: "Trend velocity (°/tick)",
+                    data: trends,
+                    borderColor: "#4a9edd",
+                    backgroundColor: "transparent",
+                    borderWidth: 1.5,
+                    pointRadius: 0,
+                    borderDash: [4, 3],
+                    tension: 0.3,
+                    yAxisID: "yTrend",
+                },
+            ],
+        },
+        options: {
+            animation: false,
+            responsive: true,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+                legend: { position: "top" },
+                tooltip: {
+                    callbacks: {
+                        title: (items) => `Tick ${items[0].label}`,
+                    },
+                },
+            },
+            scales: {
+                x: {
+                    title: { display: true, text: "Tick" },
+                    ticks: {
+                        maxTicksLimit: 20,
+                        callback(val, i) { return this.getLabelForValue(val); },
+                    },
+                },
+                yOffset: {
+                    type: "linear",
+                    position: "left",
+                    title: { display: true, text: "Temp offset (°)" },
+                    grid: { color: "rgba(128,128,128,0.15)" },
+                },
+                yTrend: {
+                    type: "linear",
+                    position: "right",
+                    title: { display: true, text: "Trend (°/tick)" },
+                    grid: { drawOnChartArea: false },
+                },
+            },
+        },
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}

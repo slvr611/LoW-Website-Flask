@@ -13,6 +13,14 @@
     <div class="province-card">
         <form id="tick-manager-form" method="post">
             <div class="tick-group">
+                <h2>Season Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="season" checked>
+                    Advance the global season: shift temperature offset and update all province temperatures
+                </label>
+            </div>
+
+            <div class="tick-group">
                 <h2>Resource Tick</h2>
                 <label>
                     <input type="checkbox" name="ticks" value="resource" checked>
@@ -41,6 +49,14 @@
                 <label>
                     <input type="checkbox" name="ticks" value="building" checked>
                     Process building construction and upgrades
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Military Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="military" checked>
+                    Process unit training
                 </label>
             </div>
 

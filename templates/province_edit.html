@@ -135,12 +135,61 @@
             </table>
         </div>
 
-        <section class="province-edit-grid">
-            <div class="province-card">
-                <h2>Military Units</h2>
-                <textarea name="units" rows="8">{{ units }}</textarea>
-            </div>
-        </section>
+        <div class="province-card span-all">
+            <h2>Military Units</h2>
+
+            <p class="form-hint">Stationed units — set count to 0 or leave blank to remove.</p>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Unit</th>
+                        <th>Count</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in unit_rows %}
+                    <tr>
+                        <td>
+                            <select name="unit_stationed_id">
+                                <option value=""></option>
+                                {% for u in unit_catalog %}
+                                <option value="{{ u.id }}" {% if u.id == row.id %}selected{% endif %}>{{ u.name }} ({{ u.unit_type | capitalize }})</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="number" name="unit_stationed_count" min="0" value="{{ row.count }}"></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <p class="form-hint" style="margin-top:1.25rem;">Training queue — remaining ticks until each batch completes.</p>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Unit</th>
+                        <th>Count</th>
+                        <th>Ticks remaining</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in unit_training_rows %}
+                    <tr>
+                        <td>
+                            <select name="unit_training_id">
+                                <option value=""></option>
+                                {% for u in unit_catalog %}
+                                <option value="{{ u.id }}" {% if u.id == row.unit_id %}selected{% endif %}>{{ u.name }} ({{ u.unit_type | capitalize }})</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="number" name="unit_training_count" min="1" value="{{ row.count }}"></td>
+                        <td><input type="number" name="unit_training_ticks" min="0" value="{{ row.remaining_ticks }}"></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
 
         <div class="form-actions">
             <button class="map-btn primary" type="submit">Save Province</button>

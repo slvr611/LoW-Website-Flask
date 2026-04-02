@@ -1,0 +1,249 @@
+{% extends "layout.html" %}
+
+{% block title %}Units{% endblock %}
+
+{% block head %}
+<style>
+/* ── Layout ─────────────────────────────────────────────────── */
+.units-reference { padding: 0; overflow-x: auto; }
+
+.units-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+}
+
+.units-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #1a1a1a;
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #aaa;
+    border-bottom: 2px solid #333;
+    white-space: nowrap;
+}
+
+.units-table td {
+    padding: 7px 12px;
+    vertical-align: top;
+    font-size: 0.85rem;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+
+/* ── Type legend ─────────────────────────────────────────────── */
+.type-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #333;
+}
+
+.type-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    border: 1px solid transparent;
+}
+
+/* ── Type header rows ────────────────────────────────────────── */
+.type-header-row td {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 5px 14px;
+    border-bottom: none;
+}
+
+/* ── Cell helpers ────────────────────────────────────────────── */
+.unit-name        { font-weight: 600; white-space: nowrap; }
+.unit-desc        { font-size: 0.78rem; color: #999; max-width: 220px; }
+.unit-stat        { white-space: nowrap; font-variant-numeric: tabular-nums; color: #ccc; }
+.unit-time        { white-space: nowrap; color: #aaa; }
+
+/* ── Resource lists ──────────────────────────────────────────── */
+.resource-list { min-width: 110px; }
+
+.resource-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+    line-height: 1.3;
+}
+.resource-item:last-child { margin-bottom: 0; }
+
+.resource-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 52px;
+    text-align: center;
+}
+
+.resource-amount {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.83rem;
+    color: #e0e0e0;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Resource badge colours (reuse from buildings_list)
+═══════════════════════════════════════════════════════════════ */
+.res-wood        { background: #4a2c17; color: #c8956b; border: 1px solid #6b3a20; }
+.res-stone       { background: #3a3a3a; color: #b0b0b0; border: 1px solid #555; }
+.res-planks      { background: #5a3820; color: #d4a272; border: 1px solid #7a5030; }
+.res-slabs       { background: #4a4a4a; color: #c0c0c0; border: 1px solid #666; }
+.res-tools       { background: #1a3a50; color: #70b8d8; border: 1px solid #2a5a78; }
+.res-metal       { background: #303040; color: #9898c0; border: 1px solid #505070; }
+.res-metal_ore   { background: #3a2a10; color: #c09040; border: 1px solid #5a4020; }
+.res-food        { background: #1a3a1a; color: #70b870; border: 1px solid #2a5a2a; }
+.res-mounts      { background: #3a2a00; color: #c0a020; border: 1px solid #5a4200; }
+.res-precious_ore{ background: #3a3000; color: #d4b800; border: 1px solid #5a5000; }
+.res-luxury      { background: #3a1a3a; color: #b870b8; border: 1px solid #5a2a5a; }
+
+/* ══════════════════════════════════════════════════════════════
+   Unit type colour theming
+═══════════════════════════════════════════════════════════════ */
+
+/* infantry */
+.type-infantry.type-header-row td { background: rgba(183,28,28,0.22); border-left: 4px solid #B71C1C; color: #ef9a9a; }
+.type-infantry.unit-row            { background: rgba(183,28,28,0.07); border-left: 4px solid rgba(183,28,28,0.5); }
+.type-badge.type-infantry          { background: rgba(183,28,28,0.2); color: #ef9a9a; border-color: #B71C1C; }
+
+/* cavalry */
+.type-cavalry.type-header-row td  { background: rgba(230,162,0,0.2); border-left: 4px solid #E6A200; color: #ffe082; }
+.type-cavalry.unit-row             { background: rgba(230,162,0,0.07); border-left: 4px solid rgba(230,162,0,0.5); }
+.type-badge.type-cavalry           { background: rgba(230,162,0,0.15); color: #ffe082; border-color: #E6A200; }
+
+/* ranged */
+.type-ranged.type-header-row td   { background: rgba(0,137,123,0.22); border-left: 4px solid #00897B; color: #80cbc4; }
+.type-ranged.unit-row              { background: rgba(0,137,123,0.08); border-left: 4px solid rgba(0,137,123,0.5); }
+.type-badge.type-ranged            { background: rgba(0,137,123,0.18); color: #80cbc4; border-color: #00897B; }
+
+/* support */
+.type-support.type-header-row td  { background: rgba(63,81,181,0.22); border-left: 4px solid #3F51B5; color: #9fa8da; }
+.type-support.unit-row             { background: rgba(63,81,181,0.08); border-left: 4px solid rgba(63,81,181,0.5); }
+.type-badge.type-support           { background: rgba(63,81,181,0.18); color: #9fa8da; border-color: #3F51B5; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Units</h1>
+    </header>
+
+    {% if units %}
+    <div class="province-card span-all units-reference">
+
+        {# ── Type colour legend ── #}
+        <div class="type-legend">
+            {% set seen = [] %}
+            {% for u in units %}
+                {% if u.unit_type not in seen %}
+                    {% set _ = seen.append(u.unit_type) %}
+                    <span class="type-badge type-{{ u.unit_type }}">{{ u.unit_type | title }}</span>
+                {% endif %}
+            {% endfor %}
+        </div>
+
+        <table class="province-resource-table units-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Weapon</th>
+                    <th>Targets</th>
+                    <th>Squad Size</th>
+                    <th>HP / man</th>
+                    <th>Dmg / man</th>
+                    <th>Training Cost</th>
+                    <th>Train Time</th>
+                    <th>Upkeep / 100 men</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% set ns = namespace(last_type='') %}
+                {% for unit in units %}
+
+                    {# ── Type separator row ── #}
+                    {% if unit.unit_type != ns.last_type %}
+                        {% set ns.last_type = unit.unit_type %}
+                        <tr class="type-header-row type-{{ unit.unit_type }}">
+                            <td colspan="9">{{ unit.unit_type | title }}</td>
+                        </tr>
+                    {% endif %}
+
+                    <tr class="unit-row type-{{ unit.unit_type }}" title="{{ unit.description }}">
+
+                        {# Name #}
+                        <td class="unit-name">{{ unit.name }}</td>
+
+                        {# Weapon #}
+                        <td class="unit-stat">{{ unit.weapon | title }}</td>
+
+                        {# Targets #}
+                        <td class="unit-stat">{{ unit.target_enemy_type | title }}</td>
+
+                        {# Squad size #}
+                        <td class="unit-stat">{{ unit.unit_size }}</td>
+
+                        {# HP per man #}
+                        <td class="unit-stat">{{ unit.hp_per_unit }}</td>
+
+                        {# Damage per man #}
+                        <td class="unit-stat">{{ unit.damage_per_unit }}</td>
+
+                        {# Training cost #}
+                        <td class="resource-list">
+                            {% if unit.training_cost %}
+                                {% for resource, amount in unit.training_cost.items() %}
+                                <div class="resource-item">
+                                    <span class="resource-badge res-{{ resource }}">{{ resource | replace('_', ' ') | title }}</span>
+                                    <span class="resource-amount">{{ amount }}</span>
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <span style="color:#666">&mdash;</span>
+                            {% endif %}
+                        </td>
+
+                        {# Training time #}
+                        <td class="unit-time">{{ unit.training_time_ticks }} tick{{ 's' if unit.training_time_ticks != 1 else '' }}</td>
+
+                        {# Upkeep per 100 men #}
+                        <td class="resource-list">
+                            {% if unit.upkeep_per_100 %}
+                                {% for resource, amount in unit.upkeep_per_100.items() %}
+                                <div class="resource-item">
+                                    <span class="resource-badge res-{{ resource }}">{{ resource | replace('_', ' ') | title }}</span>
+                                    <span class="resource-amount">{{ amount }}</span>
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <span style="color:#666">&mdash;</span>
+                            {% endif %}
+                        </td>
+
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty-state">No units configured yet.</p>
+    {% endif %}
+</section>
+{% endblock %}

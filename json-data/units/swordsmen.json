@@ -1,0 +1,14 @@
+{
+  "id": "swordsmen",
+  "name": "Swordsmen",
+  "description": "Trained soldiers armed with swords and shields. A reliable core of any army.",
+  "unit_size": 60,
+  "hp_per_unit": 14,
+  "damage_per_unit": 11,
+  "unit_type": "infantry",
+  "weapon": "slashing",
+  "target_enemy_type": "infantry",
+  "training_time_ticks": 5,
+  "training_cost": { "food": 12, "metal": 8, "tools": 2 },
+  "upkeep": { "food": 6, "metal": 2 }
+}

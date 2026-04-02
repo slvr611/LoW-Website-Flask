@@ -1,0 +1,14 @@
+{
+  "id": "levy_archers",
+  "name": "Levy Archers",
+  "description": "Untrained peasants with simple bows. Cheap to field but limited in range and power.",
+  "unit_size": 80,
+  "hp_per_unit": 7,
+  "damage_per_unit": 7,
+  "unit_type": "ranged",
+  "weapon": "piercing",
+  "target_enemy_type": "ranged",
+  "training_time_ticks": 3,
+  "training_cost": { "food": 8, "wood": 6 },
+  "upkeep": { "food": 4, "wood": 1 }
+}

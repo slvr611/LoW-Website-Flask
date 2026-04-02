@@ -1,0 +1,14 @@
+{
+  "id": "light_cavalry",
+  "name": "Light Cavalry",
+  "description": "Fast-moving horsemen suited for flanking and harassing ranged units.",
+  "unit_size": 40,
+  "hp_per_unit": 15,
+  "damage_per_unit": 13,
+  "unit_type": "cavalry",
+  "weapon": "slashing",
+  "target_enemy_type": "ranged",
+  "training_time_ticks": 5,
+  "training_cost": { "food": 14, "mounts": 10, "metal": 6 },
+  "upkeep": { "food": 8, "mounts": 4 }
+}

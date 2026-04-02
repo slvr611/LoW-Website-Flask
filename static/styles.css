@@ -1979,6 +1979,89 @@ h1, h2 {
     color: #fff;
 }
 
+/* ── Military units panel ─────────────────────────────────────────────── */
+
+.unit-status-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.unit-status-active {
+    background: #1b4522;
+    color: #afffbd;
+    border: 1px solid #2a6b35;
+}
+
+.unit-status-training {
+    background: #3d3010;
+    color: #ffe86a;
+    border: 1px solid #6a5400;
+}
+
+.unit-resource-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.85rem;
+    text-align: left;
+}
+
+.unit-resource-label {
+    font-size: 0.72rem;
+    color: #9aa3b2;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.unit-action-cell {
+    min-width: 15rem;
+    vertical-align: top;
+}
+
+.unit-action-block {
+    margin-bottom: 0.65rem;
+}
+
+.unit-action-block:last-child {
+    margin-bottom: 0;
+}
+
+.unit-action-label {
+    display: block;
+    font-size: 0.72rem;
+    color: #9aa3b2;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 0.25rem;
+}
+
+.unit-action-form {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.province-unit-train-panel {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #333;
+}
+
+.province-unit-train-panel h3 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+    color: #fff;
+}
+
+/* ─────────────────────────────────────────────────────────────────────── */
+
 .province-accordion details {
     border: 1px solid #333;
     border-radius: 6px;
