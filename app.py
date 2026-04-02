@@ -50,6 +50,9 @@ def mark_stale_jobs():
 
 mark_stale_jobs()
 
+from scheduler import init_scheduler
+init_scheduler(app, mongo)
+
 @app.before_request
 def before_request():
     if not request.is_secure and not app.debug:

@@ -2402,6 +2402,38 @@ def format_tick_job(job):
     formatted["result_count"] = len(formatted.get("results", []) or [])
     return formatted
 
+@map_routes.route("/admin/ticks/pause", methods=["POST"])
+def tick_toggle_pause():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    settings = mongo.db.global_modifiers.find_one({}) or {}
+    new_state = not settings.get("game_paused", False)
+    mongo.db.global_modifiers.update_one({}, {"$set": {"game_paused": new_state}}, upsert=True)
+    flash(f"Game {'paused' if new_state else 'unpaused'}.")
+    return redirect(url_for("map_routes.tick_manager"))
+
+
+@map_routes.route("/admin/ticks/schedule", methods=["POST"])
+def tick_update_schedule():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    try:
+        hour = int(request.form.get("hour", 0))
+        minute = int(request.form.get("minute", 0))
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            raise ValueError
+    except ValueError:
+        flash("Invalid time. Hour must be 0-23, minute 0-59.")
+        return redirect(url_for("map_routes.tick_manager"))
+    mongo.db.global_modifiers.update_one(
+        {}, {"$set": {"auto_tick_hour": hour, "auto_tick_minute": minute}}, upsert=True
+    )
+    from scheduler import reschedule_tick
+    reschedule_tick(hour, minute)
+    flash(f"Daily auto tick rescheduled to {hour:02d}:{minute:02d} UTC.")
+    return redirect(url_for("map_routes.tick_manager"))
+
+
 @map_routes.route("/admin/ticks", methods=["GET", "POST"])
 def tick_manager():
     if not g.user or not g.user.get("is_admin"):
@@ -2438,7 +2470,25 @@ def tick_manager():
             job = format_tick_job(mongo.db.tick_jobs.find_one({"_id": job_obj_id}))
     elif running_job:
         return redirect(url_for("map_routes.tick_manager", job_id=str(running_job["_id"])))
-    return render_template("tick_manager.html", job=job)
+    settings = mongo.db.global_modifiers.find_one({}) or {}
+    game_paused = settings.get("game_paused", False)
+    auto_tick_hour = settings.get("auto_tick_hour", 0)
+    auto_tick_minute = settings.get("auto_tick_minute", 0)
+    from scheduler import get_scheduler
+    scheduler = get_scheduler()
+    next_tick = None
+    if scheduler:
+        sched_job = scheduler.get_job("daily_tick")
+        if sched_job and sched_job.next_run_time:
+            next_tick = sched_job.next_run_time.strftime("%Y-%m-%d %H:%M UTC")
+    return render_template(
+        "tick_manager.html",
+        job=job,
+        game_paused=game_paused,
+        auto_tick_hour=auto_tick_hour,
+        auto_tick_minute=auto_tick_minute,
+        next_tick=next_tick,
+    )
 
 @map_routes.route("/admin/ticks/status/<job_id>")
 def tick_manager_status(job_id):

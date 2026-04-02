@@ -11,6 +11,26 @@
     </header>
 
     <div class="province-card">
+        <h2>Auto-Tick Schedule</h2>
+        <p>
+            Status: <strong>{{ 'Paused' if game_paused else 'Active' }}</strong>
+            {% if next_tick and not game_paused %} &mdash; Next tick: <strong>{{ next_tick }}</strong>{% endif %}
+            {% if game_paused %} &mdash; Auto tick will not run while paused.{% endif %}
+        </p>
+        <form method="post" action="{{ url_for('map_routes.tick_toggle_pause') }}" style="display:inline;">
+            <button class="map-btn" type="submit">{{ 'Unpause Game' if game_paused else 'Pause Game' }}</button>
+        </form>
+        <form method="post" action="{{ url_for('map_routes.tick_update_schedule') }}" style="display:inline; margin-left:1em;">
+            Daily tick at
+            <input type="number" name="hour" min="0" max="23" value="{{ auto_tick_hour }}" style="width:3.5em;" required>
+            :
+            <input type="number" name="minute" min="0" max="59" value="{{ auto_tick_minute }}" style="width:3.5em;" required>
+            UTC
+            <button class="map-btn" type="submit">Update Schedule</button>
+        </form>
+    </div>
+
+    <div class="province-card">
         <form id="tick-manager-form" method="post">
             <div class="tick-group">
                 <h2>Season Tick</h2>
