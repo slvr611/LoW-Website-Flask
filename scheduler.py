@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 _scheduler = None
 
-ALL_TICKS = {"season", "resource", "population", "prosperity", "building", "military", "command", "trade", "migration"}
+ALL_TICKS = {"season", "resource", "population", "prosperity", "building", "military", "movement", "command", "trade", "migration"}
 
 
 def run_auto_tick(app, mongo):

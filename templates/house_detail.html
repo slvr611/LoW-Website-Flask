@@ -84,5 +84,86 @@
         <p class="empty-state">No vassals assigned.</p>
         {% endif %}
     </div>
+
+    <div class="province-card">
+        <h2>Diplomatic Relations</h2>
+
+        {% if can_do_diplomacy %}
+        <div class="province-building-summary" style="margin-bottom:1rem;">
+            <strong>Your relation with this house:</strong>
+            {% if viewer_relation == "war" %}
+            <span class="unit-status-badge" style="background:#a33;color:#fff;">&#9876; At War</span>
+            {% elif viewer_relation == "ally" %}
+            <span class="unit-status-badge" style="background:#2a6;color:#fff;">&#9733; Allied</span>
+            {% elif viewer_relation == "ally_proposed" %}
+            <span class="unit-status-badge" style="background:#a80;color:#fff;">&#8987; Alliance Proposed</span>
+            {% elif viewer_relation == "vassal" %}
+            <span class="unit-status-badge" style="background:#46a;color:#fff;">&#9812; Vassal</span>
+            {% else %}
+            <span class="unit-status-badge" style="background:#555;color:#fff;">Neutral</span>
+            {% endif %}
+
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.75rem;">
+                {% if viewer_relation != "war" %}
+                <form method="post" action="{{ url_for('map_routes.house_declare_war', house_id=house.id) }}" onsubmit="return confirm('Declare war on {{ house.name }}?');">
+                    <button class="map-btn" style="background:#a33;">Declare War</button>
+                </form>
+                {% endif %}
+                {% if viewer_relation == "war" %}
+                <form method="post" action="{{ url_for('map_routes.house_offer_peace', house_id=house.id) }}">
+                    <button class="map-btn">Offer Peace</button>
+                </form>
+                {% endif %}
+                {% if viewer_relation not in ("ally", "ally_proposed", "vassal") %}
+                <form method="post" action="{{ url_for('map_routes.house_offer_alliance', house_id=house.id) }}">
+                    <button class="map-btn" style="background:#2a6;">
+                        {% if viewer_relation == "war" %}Propose Alliance{% else %}Propose Alliance{% endif %}
+                    </button>
+                </form>
+                {% endif %}
+                {% if viewer_relation in ("ally", "ally_proposed") %}
+                <form method="post" action="{{ url_for('map_routes.house_break_alliance', house_id=house.id) }}" onsubmit="return confirm('Break alliance with {{ house.name }}?');">
+                    <button class="map-btn" style="background:#a33;">Break Alliance</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if house_relations %}
+        <table class="province-resource-table">
+            <thead>
+                <tr>
+                    <th>House</th>
+                    <th>Relation</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rel in house_relations %}
+                <tr>
+                    <td><a href="{{ url_for('map_routes.house_detail', house_id=rel.id) }}">{{ rel.name }}</a></td>
+                    <td>
+                        {% if rel.relation == "war" %}
+                        <span class="unit-status-badge" style="background:#a33;color:#fff;">&#9876; War</span>
+                        {% elif rel.relation == "ally" %}
+                        <span class="unit-status-badge" style="background:#2a6;color:#fff;">&#9733; Ally</span>
+                        {% elif rel.relation == "ally_proposed" %}
+                        <span class="unit-status-badge" style="background:#a80;color:#fff;">&#8987; Alliance Proposed</span>
+                        {% elif rel.relation == "vassal" %}
+                        <span class="unit-status-badge" style="background:#46a;color:#fff;">&#9812; Vassal</span>
+                        {% elif rel.relation == "self" %}
+                        <span class="empty-state">&mdash;</span>
+                        {% else %}
+                        <span class="unit-status-badge" style="background:#555;color:#fff;">Neutral</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty-state">No relations with other houses.</p>
+        {% endif %}
+    </div>
 </section>
 {% endblock %}

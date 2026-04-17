@@ -248,13 +248,19 @@
                     {% endif %}
                 </p>
                 {% if units_upkeep %}
-                <p><strong>Total upkeep per tick:</strong>
+                <p><strong>Garrison upkeep per tick:</strong>
                     {% for res, amt in units_upkeep.items() %}{{ res }} {{ amt }}{% if not loop.last %}, {% endif %}{% endfor %}
+                </p>
+                {% endif %}
+                {% if foreign_upkeep %}
+                <p><strong>Allied upkeep per tick (drawn from this province):</strong>
+                    {% for res, amt in foreign_upkeep.items() %}{{ res }} {{ amt }}{% if not loop.last %}, {% endif %}{% endfor %}
                 </p>
                 {% endif %}
             </div>
 
             {% if units_stationed or units_in_training %}
+            <h3 style="margin-top:0.75rem;">Garrison</h3>
             <table class="province-resource-table">
                 <thead>
                     <tr>
@@ -291,18 +297,22 @@
                                 </form>
                             </div>
                             <div class="unit-action-block">
-                                <span class="unit-action-label">Move to</span>
+                                <span class="unit-action-label">March to</span>
+                                {% if reachable_province_ids %}
                                 <form class="unit-action-form command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
                                     <input type="hidden" name="command_type" value="move_unit">
                                     <input type="hidden" name="unit_id" value="{{ unit.id }}">
                                     <input type="number" name="count" min="1" max="{{ unit.count }}" value="1" style="width:3.5rem;">
                                     <select name="to_province_id">
-                                        {% for p in all_provinces %}{% if p.id != province_id %}
+                                        {% for p in all_provinces %}{% if p.id in reachable_province_ids %}
                                         <option value="{{ p.id }}">{{ p.name }}</option>
                                         {% endif %}{% endfor %}
                                     </select>
                                     <button class="map-btn" type="submit">Queue</button>
                                 </form>
+                                {% else %}
+                                <span class="empty-state">No reachable provinces</span>
+                                {% endif %}
                             </div>
                         </td>
                         {% endif %}
@@ -328,7 +338,86 @@
                 </tbody>
             </table>
             {% else %}
-            <p class="empty-state">No units stationed or in training.</p>
+            <p class="empty-state">No garrison units or training in progress.</p>
+            {% endif %}
+
+            {% if foreign_stationed %}
+            <h3 style="margin-top:1.25rem;">Allied Forces</h3>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Unit</th>
+                        <th>Type</th>
+                        <th>Count</th>
+                        <th>Owner</th>
+                        <th>Upkeep / 100</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for unit in foreign_stationed %}
+                    <tr>
+                        <td><strong>{{ unit.name }}</strong></td>
+                        <td>{{ unit.unit_type | capitalize }}</td>
+                        <td>{{ unit.count }}</td>
+                        <td>{{ unit.owner_house }}</td>
+                        <td>{% for res, amt in unit.upkeep_per_100.items() %}{{ res }} {{ amt }}{% if not loop.last %}, {% endif %}{% endfor %}{% if not unit.upkeep_per_100 %}&mdash;{% endif %}</td>
+                        <td class="unit-action-cell">
+                            {% if unit.can_move %}
+                            <div class="unit-action-block">
+                                <span class="unit-action-label">March to</span>
+                                {% if user_reachable_province_ids %}
+                                <form class="unit-action-form command-form" method="post" action="{{ url_for('map_routes.province_queue_command', province_id=province_id) }}">
+                                    <input type="hidden" name="command_type" value="move_unit">
+                                    <input type="hidden" name="unit_id" value="{{ unit.id }}">
+                                    <input type="number" name="count" min="1" max="{{ unit.count }}" value="1" style="width:3.5rem;">
+                                    <select name="to_province_id">
+                                        {% for p in all_provinces %}{% if p.id in user_reachable_province_ids %}
+                                        <option value="{{ p.id }}">{{ p.name }}</option>
+                                        {% endif %}{% endfor %}
+                                    </select>
+                                    <button class="map-btn" type="submit">Queue</button>
+                                </form>
+                                {% else %}
+                                <span class="empty-state">No reachable provinces</span>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <span class="empty-state">&mdash;</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            {% if movements_here %}
+            <h3 style="margin-top:1.25rem;">Units in Transit</h3>
+            <table class="province-resource-table">
+                <thead>
+                    <tr>
+                        <th>Unit</th>
+                        <th>Count</th>
+                        <th>Owner</th>
+                        <th>Currently At</th>
+                        <th>Destination</th>
+                        <th>Steps left</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for mv in movements_here %}
+                    <tr>
+                        <td><strong>{{ mv.unit_name }}</strong></td>
+                        <td>{{ mv.count }}</td>
+                        <td>{{ mv.owner_house }}</td>
+                        <td>{{ mv.current_province }}</td>
+                        <td>{{ mv.destination }}</td>
+                        <td>{{ mv.steps_remaining }} tick{{ 's' if mv.steps_remaining != 1 else '' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
             {% endif %}
 
             {% if is_owner and building_benefits.get('unit_capacity', 0) > 0 %}

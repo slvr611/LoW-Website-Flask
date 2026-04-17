@@ -815,6 +815,27 @@ def calculate_resource_flows(details, building_effects):
             except (TypeError, ValueError):
                 pass
 
+    # Foreign units stationed here also consume from this province's stockpiles
+    foreign_units_list = details.get("foreign_units") if isinstance(details.get("foreign_units"), list) else []
+    for fu in foreign_units_list:
+        fu_unit_id = fu.get("unit_id")
+        fu_count = fu.get("count", 0)
+        fu_def = all_unit_defs.get(fu_unit_id) if fu_unit_id else None
+        if not fu_def or not fu_count:
+            continue
+        try:
+            fu_count = float(fu_count)
+        except (TypeError, ValueError):
+            continue
+        for res_key, res_val in fu_def.get("upkeep", {}).items():
+            rkey = normalize_resource_key(res_key)
+            if not rkey:
+                continue
+            try:
+                consumption[rkey] = consumption.get(rkey, 0) + float(res_val) * fu_count
+            except (TypeError, ValueError):
+                pass
+
     consumption = {key: int(round(value)) for key, value in consumption.items()}
 
     population = details.get("population", 0)
@@ -1005,6 +1026,131 @@ def build_shortest_path(adjacency, start_id, goal_id, sea_map):
         path.append(current)
     path.reverse()
     return path
+
+def build_land_only_path(adjacency, start_id, goal_id, sea_map):
+    """Shortest path restricted to land provinces only (sea tiles are impassable).
+    Land-to-land edge cost is always 2. Returns [] if no path exists."""
+    def is_sea(pid):
+        return bool(sea_map.get(pid)) if isinstance(sea_map, dict) else False
+    if is_sea(start_id) or is_sea(goal_id):
+        return []
+    if start_id == goal_id:
+        return [start_id]
+    distances = {start_id: 0}
+    prev = {}
+    heap = [(0, start_id)]
+    while heap:
+        dist, current = heapq.heappop(heap)
+        if current == goal_id:
+            break
+        if dist != distances.get(current):
+            continue
+        for neighbor in adjacency.get(current, []):
+            if is_sea(neighbor):
+                continue
+            next_dist = dist + 2  # land-to-land always costs 2
+            if next_dist < distances.get(neighbor, float("inf")):
+                distances[neighbor] = next_dist
+                prev[neighbor] = current
+                heapq.heappush(heap, (next_dist, neighbor))
+    if goal_id not in prev and goal_id != start_id:
+        return []
+    path = [goal_id]
+    current = goal_id
+    while current != start_id:
+        current = prev.get(current)
+        if current is None:
+            return []
+        path.append(current)
+    path.reverse()
+    return path
+
+
+def get_house_relation(house_a, house_b):
+    """Return the canonical relation string between two houses, or 'neutral' if none exists.
+    Relations are stored with a direction (house -> target_house) but we look both ways.
+    The 'war' state is stored on the document of whoever declared it; we check both directions
+    and return 'war' if either side has it, then 'ally', then 'vassal', then whatever is found,
+    then 'neutral'.
+    Also respects overlord/vassal links stored on the house document itself (overlord_id).
+    """
+    if not house_a or not house_b or house_a == house_b:
+        return "self"
+    # Check overlord relationship encoded directly on house docs
+    house_a_doc = mongo.db.houses.find_one({"name": house_a}, {"_id": 0, "overlord_id": 1, "id": 1}) or {}
+    house_b_doc = mongo.db.houses.find_one({"name": house_b}, {"_id": 0, "overlord_id": 1, "id": 1}) or {}
+    if house_a_doc.get("overlord_id") and house_a_doc["overlord_id"] == house_b_doc.get("id"):
+        return "vassal"  # a is vassal of b
+    if house_b_doc.get("overlord_id") and house_b_doc["overlord_id"] == house_a_doc.get("id"):
+        return "vassal"  # b is vassal of a
+    # Check house_relations collection
+    docs = list(mongo.db.house_relations.find({
+        "$or": [
+            {"house": house_a, "target_house": house_b},
+            {"house": house_b, "target_house": house_a},
+        ]
+    }, {"_id": 0, "relation": 1}))
+    relations_found = {d.get("relation") for d in docs if d.get("relation")}
+    if "war" in relations_found:
+        return "war"
+    if "ally" in relations_found:
+        return "ally"
+    if relations_found:
+        return relations_found.pop()
+    return "neutral"
+
+
+def check_movement_permission(moving_house_name, target_house_name):
+    """Check if moving_house can move units into/through a province owned by target_house.
+    Returns (allowed: bool, reason: str).
+    Uncontrolled/unassigned provinces are always passable.
+    Permitted relations: own territory, vassal, ally, war.
+    """
+    if not target_house_name or target_house_name in ("", "Unassigned"):
+        return True, ""
+    if moving_house_name == target_house_name:
+        return True, ""
+    relation = get_house_relation(moving_house_name, target_house_name)
+    if relation in ("self", "vassal", "ally", "war"):
+        return True, ""
+    return False, f"Relations with {target_house_name} ({relation}) do not permit troop movement."
+
+
+def compute_reachable_provinces(start_id, house_name, adjacency, sea_map, province_house_map):
+    """BFS from start_id over the adjacency graph.
+    A province is reachable if a land path exists through it where every tile is either:
+      - unowned/unassigned
+      - owned by house_name
+      - owned by an ally, vassal, or a house at war with house_name
+    Sea tiles are never passable for land units.
+    Returns a set of province ids (excluding start_id).
+    """
+    # Pre-cache relations for every distinct house encountered so we don't hit Mongo per-node
+    relation_cache = {}
+
+    def passable(pid):
+        if sea_map.get(pid):
+            return False
+        target_house = province_house_map.get(pid, "")
+        if not target_house or target_house == "Unassigned" or target_house == house_name:
+            return True
+        if target_house not in relation_cache:
+            relation_cache[target_house] = get_house_relation(house_name, target_house)
+        return relation_cache[target_house] in ("self", "vassal", "ally", "war")
+
+    visited = {start_id}
+    queue = [start_id]
+    while queue:
+        current = queue.pop(0)
+        for neighbor in adjacency.get(current, []):
+            if neighbor in visited:
+                continue
+            if passable(neighbor):
+                visited.add(neighbor)
+                queue.append(neighbor)
+    visited.discard(start_id)
+    return visited
+
 
 def calculate_migration_routes(map_doc, provinces):
     rules = load_migration_rules()
@@ -1378,6 +1524,23 @@ def province_detail(province_id):
     ]
     all_provinces.sort(key=lambda item: item.get("name", item.get("id", "")))
 
+    # Compute which provinces units can march to from this province
+    moving_house_name = house.get("name") if house else ""
+    reachable_province_ids = set()       # for province owner's garrison units
+    user_reachable_province_ids = set()  # for logged-in user's foreign units stationed here
+    _adj_mv = build_province_adjacency(map_doc)
+    _sea_mv = {d.get("id"): d.get("is_sea", False) for d in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "is_sea": 1}) if d.get("id")}
+    _house_map_mv = {d.get("id"): d.get("house", "") for d in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "house": 1}) if d.get("id")}
+    if moving_house_name and is_owner:
+        reachable_province_ids = compute_reachable_provinces(province_id, moving_house_name, _adj_mv, _sea_mv, _house_map_mv)
+    if g.user:
+        user_house_for_reach = mongo.db.houses.find_one({"owner_id": g.user.get("id")}, {"_id": 0, "name": 1}) or {}
+        user_house_name_for_reach = user_house_for_reach.get("name", "")
+        if user_house_name_for_reach and user_house_name_for_reach != moving_house_name:
+            user_reachable_province_ids = compute_reachable_provinces(province_id, user_house_name_for_reach, _adj_mv, _sea_mv, _house_map_mv)
+        else:
+            user_reachable_province_ids = reachable_province_ids
+
     type_order = {"infantry": 0, "cavalry": 1, "ranged": 2, "support": 3}
     all_unit_defs = load_all_units()
     units_stationed_raw = details.get("units") if isinstance(details.get("units"), dict) else {}
@@ -1444,6 +1607,68 @@ def province_detail(province_id):
         key=lambda u: (type_order.get(u.get("unit_type"), 99), u.get("name", ""))
     )
 
+    # Foreign units stationed in this province (owned by other houses)
+    foreign_stationed = []
+    foreign_upkeep = {}
+    for fu in (details.get("foreign_units") or []):
+        fu_uid = fu.get("unit_id")
+        fu_count = get_int(fu.get("count"), 0)
+        fu_def = all_unit_defs.get(fu_uid) if fu_uid else None
+        if not fu_def or not fu_count:
+            continue
+        fu_upkeep_total = {
+            normalize_resource_key(k): int(round(float(v) * fu_count))
+            for k, v in fu_def.get("upkeep", {}).items()
+            if normalize_resource_key(k)
+        }
+        fu_unit_size = fu_def.get("unit_size", 1) or 1
+        fu_upkeep_per_100 = {
+            normalize_resource_key(k): round(float(v) / fu_unit_size * 100, 1)
+            for k, v in fu_def.get("upkeep", {}).items()
+            if normalize_resource_key(k)
+        }
+        foreign_stationed.append({
+            "id": fu_uid,
+            "name": fu_def.get("name", fu_uid),
+            "count": fu_count,
+            "unit_type": fu_def.get("unit_type"),
+            "owner_house": fu.get("owner_house", ""),
+            "upkeep_per_100": fu_upkeep_per_100,
+            "upkeep": fu_upkeep_total,
+            "can_move": bool(g.user and fu.get("owner_id") == g.user.get("id")),
+        })
+        for res, amt in fu_upkeep_total.items():
+            foreign_upkeep[res] = foreign_upkeep.get(res, 0) + amt
+    foreign_stationed.sort(key=lambda u: (type_order.get(u["unit_type"], 99), u["name"]))
+
+    # Movements passing through or originating from this province
+    user_house_name_for_mv = house.get("name") if house else ""
+    movements_here = []
+    for mv in mongo.db.unit_movements.find(
+        {"status": "moving", "$or": [
+            {"current_province_id": province_id},
+            {"destination_province_id": province_id},
+            {"origin_province_id": province_id},
+        ]},
+        {"_id": 0, "unit_id": 1, "count": 1, "owner_house": 1, "owner_id": 1,
+         "current_province_id": 1, "destination_province_id": 1, "route": 1, "route_step": 1},
+    ):
+        mv_uid = mv.get("unit_id")
+        mv_def = all_unit_defs.get(mv_uid) if mv_uid else None
+        dest_province_id_mv = mv.get("destination_province_id", "")
+        dest_name_mv = province_names.get(dest_province_id_mv, dest_province_id_mv)
+        cur_name_mv = province_names.get(mv.get("current_province_id", ""), mv.get("current_province_id", ""))
+        route_mv = mv.get("route", [])
+        steps_remaining = max(0, len(route_mv) - 1 - get_int(mv.get("route_step"), 0))
+        movements_here.append({
+            "unit_name": mv_def.get("name", mv_uid) if mv_def else mv_uid,
+            "count": get_int(mv.get("count"), 0),
+            "owner_house": mv.get("owner_house", ""),
+            "current_province": cur_name_mv,
+            "destination": dest_name_mv,
+            "steps_remaining": steps_remaining,
+        })
+
     season_doc = mongo.db.global_modifiers.find_one({"name": "global_modifiers"}) or {}
     season_temp_offset = round(float(season_doc.get("season_temp_offset", 0.0)), 2)
     season_trend = round(float(season_doc.get("season_trend", 0.0)), 4)
@@ -1501,6 +1726,11 @@ def province_detail(province_id):
         units_in_training=units_in_training,
         units_upkeep=units_upkeep,
         unit_catalog=unit_catalog,
+        foreign_stationed=foreign_stationed,
+        foreign_upkeep=foreign_upkeep,
+        movements_here=movements_here,
+        reachable_province_ids=reachable_province_ids,
+        user_reachable_province_ids=user_reachable_province_ids,
         is_owner=is_owner,
         building_options=building_names,
         building_catalog=building_catalog,
@@ -1515,13 +1745,26 @@ def province_queue_command(province_id):
     if not g.user:
         abort(403)
     details = mongo.db.province_details.find_one({"id": province_id}) or {}
-    house = mongo.db.houses.find_one({"name": details.get("house", "")}, {"_id": 0}) if details.get("house") else None
-    if not house or house.get("owner_id") != g.user.get("id"):
-        abort(403)
+    province_house = mongo.db.houses.find_one({"name": details.get("house", "")}, {"_id": 0}) if details.get("house") else None
+    is_province_owner = bool(province_house and province_house.get("owner_id") == g.user.get("id"))
+
     command_type = request.form.get("command_type")
     if not command_type:
         flash("Command type is required.")
         return redirect(url_for("map_routes.province_detail", province_id=province_id))
+
+    if is_province_owner:
+        house = province_house
+    elif command_type == "move_unit":
+        # Allow if the user has foreign units stationed in this province
+        user_house = mongo.db.houses.find_one({"owner_id": g.user.get("id")}, {"_id": 0}) or {}
+        user_house_name = user_house.get("name", "")
+        foreign_units_list = details.get("foreign_units", []) if isinstance(details.get("foreign_units"), list) else []
+        if not user_house_name or not any(f.get("owner_house") == user_house_name for f in foreign_units_list):
+            abort(403)
+        house = user_house
+    else:
+        abort(403)
 
     payload = {}
     if command_type == "set_tax_rate":
@@ -1601,7 +1844,7 @@ def province_queue_command(province_id):
 def build_command_result(status, message):
     return {"status": status, "message": message}
 
-def apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier):
+def apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier, adjacency=None, sea_map=None):
     command_type = command.get("command_type")
     payload = command.get("payload") if isinstance(command.get("payload"), dict) else {}
     province_id = command.get("province_id")
@@ -1780,35 +2023,114 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
         to_province_id = payload.get("to_province_id")
         if not unit_id or count < 1 or not to_province_id:
             return build_command_result("failed", "Unit type, count, and destination province are required.")
+        if to_province_id == province_id:
+            return build_command_result("failed", "Destination must differ from origin.")
+
+        all_unit_defs_mv = load_all_units()
+        unit_def_mv = all_unit_defs_mv.get(unit_id)
+        if not unit_def_mv:
+            return build_command_result("failed", f"Unknown unit type: {unit_id}.")
+
+        house_name = command.get("house_name")
+
+        # Locate the units — either in the province owner's pool or in foreign_units
         units_map = details.get("units") if isinstance(details.get("units"), dict) else {}
-        current = get_int(units_map.get(unit_id), 0)
-        if current < count:
-            return build_command_result("failed", f"Not enough units to move (have {current}, requested {count}).")
+        foreign_units_list = details.get("foreign_units", []) if isinstance(details.get("foreign_units"), list) else []
+        province_house = details.get("house", "")
+
+        if province_house == house_name:
+            # Moving own units from own province
+            current = get_int(units_map.get(unit_id), 0)
+            if current < count:
+                return build_command_result("failed", f"Not enough units (have {current}, requested {count}).")
+            source_is_foreign = False
+        else:
+            # Moving foreign units from someone else's province
+            fu_entry = next((f for f in foreign_units_list if f.get("unit_id") == unit_id and f.get("owner_house") == house_name), None)
+            if not fu_entry or get_int(fu_entry.get("count"), 0) < count:
+                have = get_int(fu_entry.get("count"), 0) if fu_entry else 0
+                return build_command_result("failed", f"Not enough units (have {have}, requested {count}).")
+            source_is_foreign = True
+
+        # Load map data for pathfinding
+        _adj = adjacency
+        _sea = sea_map
+        if _adj is None or _sea is None:
+            map_doc_mv = mongo.db.map_data.find_one({"name": "map"}) or {}
+            _adj = build_province_adjacency(map_doc_mv)
+            _sea = {d.get("id"): d.get("is_sea", False) for d in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "is_sea": 1}) if d.get("id")}
+
+        # Validate destination accessibility and compute land path
         dest_details = mongo.db.province_details.find_one({"id": to_province_id}) or {}
         if not dest_details:
             return build_command_result("failed", "Destination province not found.")
-        house_name = command.get("house_name")
-        if house_name and dest_details.get("house") != house_name:
-            return build_command_result("failed", "Destination province is not controlled by your house.")
-        new_count = current - count
-        if new_count <= 0:
-            units_map.pop(unit_id, None)
+        if _sea.get(to_province_id):
+            return build_command_result("failed", "Land units cannot be ordered to a sea province.")
+
+        dest_house = dest_details.get("house", "")
+        allowed, reason = check_movement_permission(house_name, dest_house)
+        if not allowed:
+            return build_command_result("failed", f"Cannot move to destination: {reason}")
+
+        path = build_land_only_path(_adj, province_id, to_province_id, _sea)
+        if not path:
+            return build_command_result("failed", "No land route to destination found.")
+
+        # Validate each intermediate province is passable
+        for step_id in path[1:-1]:
+            step_details = mongo.db.province_details.find_one({"id": step_id}, {"house": 1}) or {}
+            step_house = step_details.get("house", "")
+            ok, msg = check_movement_permission(house_name, step_house)
+            if not ok:
+                step_name = step_id
+                return build_command_result("failed", f"Route blocked at {step_name}: {msg}")
+
+        # Deduct units from source
+        if source_is_foreign:
+            new_foreign = []
+            for f in foreign_units_list:
+                if f.get("unit_id") == unit_id and f.get("owner_house") == house_name:
+                    remaining = get_int(f.get("count"), 0) - count
+                    if remaining > 0:
+                        new_foreign.append({**f, "count": remaining})
+                else:
+                    new_foreign.append(f)
+            mongo.db.province_details.update_one(
+                {"id": province_id},
+                {"$set": {"foreign_units": new_foreign}},
+                upsert=True,
+            )
         else:
-            units_map[unit_id] = new_count
-        mongo.db.province_details.update_one(
-            {"id": province_id},
-            {"$set": {"units": units_map}},
-            upsert=True,
-        )
-        dest_units = dest_details.get("units") if isinstance(dest_details.get("units"), dict) else {}
-        dest_units[unit_id] = get_int(dest_units.get(unit_id), 0) + count
-        mongo.db.province_details.update_one(
-            {"id": to_province_id},
-            {"$set": {"units": dest_units}},
-            upsert=True,
-        )
+            new_count = get_int(units_map.get(unit_id), 0) - count
+            if new_count <= 0:
+                units_map.pop(unit_id, None)
+            else:
+                units_map[unit_id] = new_count
+            mongo.db.province_details.update_one(
+                {"id": province_id},
+                {"$set": {"units": units_map}},
+                upsert=True,
+            )
+
+        # Create the movement record; units will advance each movement tick
+        mongo.db.unit_movements.insert_one({
+            "unit_id": unit_id,
+            "count": count,
+            "owner_house": house_name,
+            "owner_id": command.get("owner_id", ""),
+            "origin_province_id": province_id,
+            "current_province_id": province_id,
+            "destination_province_id": to_province_id,
+            "route": path,
+            "route_step": 0,
+            "movement_banked": 0.0,
+            "status": "moving",
+            "created_at": datetime.datetime.utcnow(),
+        })
+
         dest_name = dest_details.get("name") or to_province_id
-        return build_command_result("completed", f"Moved {count}x {unit_id} to {dest_name}.")
+        steps = len(path) - 1
+        return build_command_result("completed", f"Marching {count}x {unit_def_mv.get('name', unit_id)} to {dest_name} ({steps} step{'s' if steps != 1 else ''}).")
 
     return build_command_result("failed", "Unknown command type.")
 
@@ -1829,9 +2151,12 @@ def run_house_command_tick():
         resources = []
     buildings = load_buildings()
     building_by_name, building_by_class_tier = build_building_index(buildings)
+    # Pre-build adjacency and sea map once for move_unit pathfinding
+    adjacency = build_province_adjacency(map_doc)
+    sea_map = {d.get("id"): d.get("is_sea", False) for d in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "is_sea": 1}) if d.get("id")}
     for command in queued:
         processed_at = datetime.datetime.utcnow()
-        result = apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier)
+        result = apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier, adjacency=adjacency, sea_map=sea_map)
         status = result.get("status", "failed")
         if status == "completed":
             counts["completed"] += 1
@@ -2189,6 +2514,116 @@ def run_unit_training_tick():
             updated += 1
     return {"updated": updated, "completed": completed}
 
+def run_unit_movement_tick():
+    """Advance every active unit_movements document along its route by movement_speed per tick.
+    Land-to-land edge cost is 2, so a unit with speed 1 moves 0.5 provinces/tick and crosses
+    a land border every 2 ticks.  When a unit reaches its destination it is deposited into
+    foreign_units (or units if the province owner matches) and the movement document is closed.
+    """
+    all_unit_defs = load_all_units()
+    movements = list(mongo.db.unit_movements.find({"status": "moving"}))
+    if not movements:
+        return {"advanced": 0, "arrived": 0}
+
+    map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
+    adjacency = build_province_adjacency(map_doc)
+    sea_map = {d.get("id"): d.get("is_sea", False) for d in mongo.db.province_details.find({}, {"_id": 0, "id": 1, "is_sea": 1}) if d.get("id")}
+
+    advanced = 0
+    arrived = 0
+
+    for mv in movements:
+        unit_id = mv.get("unit_id")
+        count = get_int(mv.get("count"), 1)
+        owner_house = mv.get("owner_house", "")
+        owner_id_mv = mv.get("owner_id", "")
+        route = mv.get("route", [])
+        route_step = get_int(mv.get("route_step"), 0)
+        banked = float(mv.get("movement_banked", 0.0))
+
+        unit_def = all_unit_defs.get(unit_id) if unit_id else None
+        if not unit_def or not route or route_step >= len(route) - 1:
+            # Already arrived or corrupted — clean up
+            mongo.db.unit_movements.update_one(
+                {"_id": mv["_id"]},
+                {"$set": {"status": "arrived"}},
+            )
+            continue
+
+        speed = float(unit_def.get("movement_speed", 1))
+        banked += speed  # add this tick's movement allowance
+
+        # Consume movement points to advance steps
+        while route_step < len(route) - 1 and banked >= 2.0:
+            next_province_id = route[route_step + 1]
+            # Re-validate permission at each step (diplomacy may have changed)
+            next_details = mongo.db.province_details.find_one({"id": next_province_id}, {"house": 1, "is_sea": 1}) or {}
+            if next_details.get("is_sea"):
+                # Route is now impassable — park the unit in current province
+                mongo.db.unit_movements.update_one(
+                    {"_id": mv["_id"]},
+                    {"$set": {"status": "blocked", "block_reason": f"Route blocked by sea at {next_province_id}"}},
+                )
+                break
+            next_house = next_details.get("house", "")
+            ok, reason = check_movement_permission(owner_house, next_house)
+            if not ok:
+                mongo.db.unit_movements.update_one(
+                    {"_id": mv["_id"]},
+                    {"$set": {"status": "blocked", "block_reason": f"Route blocked at {next_province_id}: {reason}"}},
+                )
+                break
+            banked -= 2.0
+            route_step += 1
+        else:
+            # Not broken out of the while — movement proceeded normally
+            if route_step >= len(route) - 1:
+                # Arrived at destination
+                dest_id = route[-1]
+                dest_details = mongo.db.province_details.find_one({"id": dest_id}) or {}
+                dest_house = dest_details.get("house", "")
+
+                if dest_house == owner_house:
+                    # Own province — add to units
+                    units_map = dest_details.get("units", {}) if isinstance(dest_details.get("units"), dict) else {}
+                    units_map[unit_id] = get_int(units_map.get(unit_id), 0) + count
+                    mongo.db.province_details.update_one(
+                        {"id": dest_id},
+                        {"$set": {"units": units_map}},
+                        upsert=True,
+                    )
+                else:
+                    # Foreign province — add to foreign_units list
+                    fu_list = dest_details.get("foreign_units", []) if isinstance(dest_details.get("foreign_units"), list) else []
+                    matched = False
+                    for fu in fu_list:
+                        if fu.get("unit_id") == unit_id and fu.get("owner_house") == owner_house:
+                            fu["count"] = get_int(fu.get("count"), 0) + count
+                            matched = True
+                            break
+                    if not matched:
+                        fu_list.append({"unit_id": unit_id, "count": count, "owner_house": owner_house, "owner_id": owner_id_mv})
+                    mongo.db.province_details.update_one(
+                        {"id": dest_id},
+                        {"$set": {"foreign_units": fu_list}},
+                        upsert=True,
+                    )
+
+                mongo.db.unit_movements.update_one(
+                    {"_id": mv["_id"]},
+                    {"$set": {"status": "arrived", "current_province_id": dest_id, "route_step": route_step, "movement_banked": banked}},
+                )
+                arrived += 1
+            else:
+                # Still moving — persist updated position
+                mongo.db.unit_movements.update_one(
+                    {"_id": mv["_id"]},
+                    {"$set": {"route_step": route_step, "movement_banked": banked, "current_province_id": route[route_step]}},
+                )
+                advanced += 1
+
+    return {"advanced": advanced, "arrived": arrived}
+
 def run_migration_tick():
     all_details = list(mongo.db.province_details.find({}, {"_id": 0}))
     map_doc = mongo.db.map_data.find_one({"name": "map"}) or {}
@@ -2285,6 +2720,7 @@ def run_tick_job(app, job_id, selected, requested_by=None):
             ("prosperity", "Prosperity Tick"),
             ("building", "Building Tick"),
             ("military", "Military Tick"),
+            ("movement", "Movement Tick"),
             ("command", "Command Tick"),
             ("trade", "Trade Tick"),
             ("migration", "Migration Tick"),
@@ -2330,6 +2766,15 @@ def run_tick_job(app, job_id, selected, requested_by=None):
                             "label": label,
                             "status": "complete",
                             "message": f"{outcome.get('completed', 0)} units finished training in {outcome.get('updated', 0)} provinces.",
+                        }
+                    )
+                elif key == "movement":
+                    outcome = run_unit_movement_tick()
+                    results.append(
+                        {
+                            "label": label,
+                            "status": "complete",
+                            "message": f"{outcome.get('arrived', 0)} units arrived, {outcome.get('advanced', 0)} stacks advanced.",
                         }
                     )
                 elif key == "command":
@@ -2940,6 +3385,31 @@ def house_detail(house_id):
     provinces.sort(key=lambda item: item.get("name", item.get("id", "")))
     subjects = list(mongo.db.houses.find({"overlord_id": house.get("id")}, {"_id": 0, "id": 1, "name": 1}))
     subjects.sort(key=lambda item: item.get("name", item.get("id", "")))
+
+    # Build relations display: all other houses with their relation to this house
+    all_other_houses = list(mongo.db.houses.find(
+        {"id": {"$ne": house.get("id")}}, {"_id": 0, "id": 1, "name": 1, "overlord_id": 1}
+    ))
+    house_relations_display = []
+    for other in all_other_houses:
+        rel = get_house_relation(house.get("name", ""), other.get("name", ""))
+        house_relations_display.append({
+            "id": other.get("id"),
+            "name": other.get("name"),
+            "relation": rel,
+        })
+    house_relations_display.sort(key=lambda r: (r["relation"], r["name"]))
+
+    # Determine what diplomacy actions the logged-in user can take
+    viewer_house = None
+    can_do_diplomacy = False
+    if g.user:
+        viewer_house = mongo.db.houses.find_one({"owner_id": g.user.get("id")}, {"_id": 0, "id": 1, "name": 1}) or {}
+        can_do_diplomacy = bool(viewer_house.get("id") and viewer_house.get("id") != house.get("id"))
+    viewer_relation = None
+    if viewer_house and viewer_house.get("name"):
+        viewer_relation = get_house_relation(viewer_house["name"], house.get("name", ""))
+
     return render_template(
         "house_detail.html",
         house=house,
@@ -2948,6 +3418,10 @@ def house_detail(house_id):
         overlord=overlord,
         subjects=subjects,
         owner=owner,
+        house_relations=house_relations_display,
+        viewer_house=viewer_house,
+        viewer_relation=viewer_relation,
+        can_do_diplomacy=can_do_diplomacy,
     )
 
 @map_routes.route("/houses/new", methods=["GET", "POST"])
@@ -3025,6 +3499,121 @@ def house_edit(house_id):
     players.sort(key=lambda item: item.get("name", item.get("id", "")))
     house["crest_display_url"] = get_house_crest_url(house)
     return render_template("house_edit.html", house=house, controlled_provinces=controlled, houses=houses, players=players)
+
+
+# ---------------------------------------------------------------------------
+# Diplomacy routes
+# ---------------------------------------------------------------------------
+
+def _get_user_house():
+    """Return the house document owned by the current user, or None."""
+    if not g.user:
+        return None
+    return mongo.db.houses.find_one({"owner_id": g.user.get("id")}, {"_id": 0})
+
+
+def _set_relation(house_name, target_name, relation):
+    """Upsert a house_relations document (house → target_house).
+    For symmetry, war and peace are mirrored; ally is stored once (both directions checked by get_house_relation)."""
+    mongo.db.house_relations.update_one(
+        {"house": house_name, "target_house": target_name},
+        {"$set": {"house": house_name, "target_house": target_name, "relation": relation,
+                  "updated_at": datetime.datetime.utcnow()}},
+        upsert=True,
+    )
+    # Mirror the other direction so get_house_relation finds it from both sides
+    mongo.db.house_relations.update_one(
+        {"house": target_name, "target_house": house_name},
+        {"$set": {"house": target_name, "target_house": house_name, "relation": relation,
+                  "updated_at": datetime.datetime.utcnow()}},
+        upsert=True,
+    )
+
+
+@map_routes.route("/houses/<house_id>/declare-war", methods=["POST"])
+def house_declare_war(house_id):
+    if not g.user:
+        abort(403)
+    user_house = _get_user_house()
+    if not user_house:
+        flash("You do not own a house.")
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    if user_house.get("id") == house_id:
+        flash("You cannot declare war on yourself.")
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    target_house = mongo.db.houses.find_one({"id": house_id}, {"_id": 0})
+    if not target_house:
+        abort(404)
+    _set_relation(user_house["name"], target_house["name"], "war")
+    flash(f"War declared on House {target_house['name']}.")
+    return redirect(url_for("map_routes.house_detail", house_id=house_id))
+
+
+@map_routes.route("/houses/<house_id>/offer-peace", methods=["POST"])
+def house_offer_peace(house_id):
+    if not g.user:
+        abort(403)
+    user_house = _get_user_house()
+    if not user_house:
+        flash("You do not own a house.")
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    if user_house.get("id") == house_id:
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    target_house = mongo.db.houses.find_one({"id": house_id}, {"_id": 0})
+    if not target_house:
+        abort(404)
+    _set_relation(user_house["name"], target_house["name"], "neutral")
+    flash(f"Peace offered to House {target_house['name']}. Relations set to neutral.")
+    return redirect(url_for("map_routes.house_detail", house_id=house_id))
+
+
+@map_routes.route("/houses/<house_id>/offer-alliance", methods=["POST"])
+def house_offer_alliance(house_id):
+    if not g.user:
+        abort(403)
+    user_house = _get_user_house()
+    if not user_house:
+        flash("You do not own a house.")
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    if user_house.get("id") == house_id:
+        flash("You cannot ally with yourself.")
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    target_house = mongo.db.houses.find_one({"id": house_id}, {"_id": 0})
+    if not target_house:
+        abort(404)
+    # Check if the other side has already offered alliance; if so, confirm it
+    existing = mongo.db.house_relations.find_one({
+        "house": target_house["name"], "target_house": user_house["name"], "relation": "ally_proposed"
+    })
+    if existing:
+        _set_relation(user_house["name"], target_house["name"], "ally")
+        flash(f"Alliance with House {target_house['name']} confirmed.")
+    else:
+        mongo.db.house_relations.update_one(
+            {"house": user_house["name"], "target_house": target_house["name"]},
+            {"$set": {"house": user_house["name"], "target_house": target_house["name"],
+                      "relation": "ally_proposed", "updated_at": datetime.datetime.utcnow()}},
+            upsert=True,
+        )
+        flash(f"Alliance proposal sent to House {target_house['name']}. Awaiting their acceptance.")
+    return redirect(url_for("map_routes.house_detail", house_id=house_id))
+
+
+@map_routes.route("/houses/<house_id>/break-alliance", methods=["POST"])
+def house_break_alliance(house_id):
+    if not g.user:
+        abort(403)
+    user_house = _get_user_house()
+    if not user_house:
+        flash("You do not own a house.")
+        return redirect(url_for("map_routes.house_detail", house_id=house_id))
+    target_house = mongo.db.houses.find_one({"id": house_id}, {"_id": 0})
+    if not target_house:
+        abort(404)
+    _set_relation(user_house["name"], target_house["name"], "neutral")
+    flash(f"Alliance with House {target_house['name']} dissolved. Relations set to neutral.")
+    return redirect(url_for("map_routes.house_detail", house_id=house_id))
+
 
 @map_routes.route("/province/<province_id>/reset-temperature", methods=["POST"])
 def province_reset_temperature(province_id):

@@ -61,6 +61,20 @@
         },
         "required": ["unit_id", "count", "remaining_ticks"]
       }
+    },
+    "foreign_units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "unit_id": { "type": "string" },
+          "count": { "type": "integer", "minimum": 1 },
+          "owner_house": { "type": "string" },
+          "owner_id": { "type": "string" }
+        },
+        "required": ["unit_id", "count", "owner_house"]
+      }
     }
   },
   "required": ["id", "name"],
@@ -98,6 +112,7 @@
     "buildings": [],
     "buildings_state": [],
     "units": {},
-    "units_state": []
+    "units_state": [],
+    "foreign_units": []
   }
 }
