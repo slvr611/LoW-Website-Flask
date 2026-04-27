@@ -757,7 +757,7 @@ def normalize_resource_key(key):
         return None
     return key.replace("_", " ").title()
 
-def calculate_resource_flows(details, building_effects):
+def calculate_resource_flows(details, building_effects, marching_upkeep=None):
     richness_map = details.get("richness") if isinstance(details.get("richness"), dict) else {}
     base_food = details.get("base_food_richness", richness_map.get("Food", 0))
     base_mounts = details.get("base_mounts_richness", richness_map.get("Mounts", 0))
@@ -833,6 +833,17 @@ def calculate_resource_flows(details, building_effects):
                 continue
             try:
                 consumption[rkey] = consumption.get(rkey, 0) + float(res_val) * fu_count
+            except (TypeError, ValueError):
+                pass
+
+    # Marching units currently passing through this province also consume upkeep here
+    if marching_upkeep:
+        for res_key, res_val in marching_upkeep.items():
+            rkey = normalize_resource_key(res_key)
+            if not rkey:
+                continue
+            try:
+                consumption[rkey] = consumption.get(rkey, 0) + float(res_val)
             except (TypeError, ValueError):
                 pass
 
@@ -1314,7 +1325,32 @@ def province_detail(province_id):
         return rounded
 
     building_effects = calculate_building_effects(details)
-    resource_flows = calculate_resource_flows(details, building_effects)
+
+    # Marching units passing through this province consume upkeep here
+    _march_unit_defs = load_all_units()
+    _marching_upkeep_here = {}
+    for _mv in mongo.db.unit_movements.find(
+        {"status": "moving", "current_province_id": province_id},
+        {"_id": 0, "unit_id": 1, "count": 1},
+    ):
+        _mv_uid = _mv.get("unit_id")
+        _mv_count = _mv.get("count", 0)
+        _mv_def = _march_unit_defs.get(_mv_uid) if _mv_uid else None
+        if not _mv_def or not _mv_count:
+            continue
+        try:
+            _mv_count = float(_mv_count)
+        except (TypeError, ValueError):
+            continue
+        for _rk, _rv in _mv_def.get("upkeep", {}).items():
+            _rkey = normalize_resource_key(_rk)
+            if _rkey:
+                try:
+                    _marching_upkeep_here[_rkey] = _marching_upkeep_here.get(_rkey, 0) + float(_rv) * _mv_count
+                except (TypeError, ValueError):
+                    pass
+
+    resource_flows = calculate_resource_flows(details, building_effects, marching_upkeep=_marching_upkeep_here or None)
 
     resource_names = details.get("resources") if isinstance(details.get("resources"), list) else defaults["resources"]
     richness_map = details.get("richness") if isinstance(details.get("richness"), dict) else {}
@@ -1651,7 +1687,8 @@ def province_detail(province_id):
             {"origin_province_id": province_id},
         ]},
         {"_id": 0, "unit_id": 1, "count": 1, "owner_house": 1, "owner_id": 1,
-         "current_province_id": 1, "destination_province_id": 1, "route": 1, "route_step": 1},
+         "current_province_id": 1, "destination_province_id": 1, "route": 1, "route_step": 1,
+         "movement_banked": 1},
     ):
         mv_uid = mv.get("unit_id")
         mv_def = all_unit_defs.get(mv_uid) if mv_uid else None
@@ -1659,7 +1696,16 @@ def province_detail(province_id):
         dest_name_mv = province_names.get(dest_province_id_mv, dest_province_id_mv)
         cur_name_mv = province_names.get(mv.get("current_province_id", ""), mv.get("current_province_id", ""))
         route_mv = mv.get("route", [])
-        steps_remaining = max(0, len(route_mv) - 1 - get_int(mv.get("route_step"), 0))
+        route_step = get_int(mv.get("route_step"), 0)
+        steps_remaining = max(0, len(route_mv) - 1 - route_step)
+        try:
+            banked = float(mv.get("movement_banked", 0))
+        except (TypeError, ValueError):
+            banked = 0.0
+        # 2 banked ticks needed per land step; show how far into the current step
+        ticks_into_step = min(int(banked), 1)
+        next_province_id = route_mv[route_step + 1] if route_step + 1 < len(route_mv) else ""
+        next_province_name = province_names.get(next_province_id, next_province_id) if next_province_id else ""
         movements_here.append({
             "unit_name": mv_def.get("name", mv_uid) if mv_def else mv_uid,
             "count": get_int(mv.get("count"), 0),
@@ -1667,6 +1713,8 @@ def province_detail(province_id):
             "current_province": cur_name_mv,
             "destination": dest_name_mv,
             "steps_remaining": steps_remaining,
+            "ticks_into_step": ticks_into_step,
+            "next_province": next_province_name,
         })
 
     season_doc = mongo.db.global_modifiers.find_one({"name": "global_modifiers"}) or {}
@@ -2248,13 +2296,40 @@ def run_resource_tick():
     trade_totals = trade_doc.get("totals", {}) if isinstance(trade_doc, dict) else {}
     player_trade_totals = build_player_trade_totals()
     combined_trade_totals = combine_trade_totals(trade_totals, player_trade_totals)
+
+    # Pre-build marching unit upkeep grouped by current province
+    _all_unit_defs = load_all_units()
+    _marching_upkeep_by_province = {}
+    for _mv in mongo.db.unit_movements.find({"status": "moving"}, {"_id": 0, "unit_id": 1, "count": 1, "current_province_id": 1}):
+        _mv_pid = _mv.get("current_province_id")
+        if not _mv_pid:
+            continue
+        _mv_uid = _mv.get("unit_id")
+        _mv_count = _mv.get("count", 0)
+        _mv_def = _all_unit_defs.get(_mv_uid) if _mv_uid else None
+        if not _mv_def or not _mv_count:
+            continue
+        try:
+            _mv_count = float(_mv_count)
+        except (TypeError, ValueError):
+            continue
+        if _mv_pid not in _marching_upkeep_by_province:
+            _marching_upkeep_by_province[_mv_pid] = {}
+        for _rk, _rv in _mv_def.get("upkeep", {}).items():
+            _rkey = normalize_resource_key(_rk)
+            if _rkey:
+                try:
+                    _marching_upkeep_by_province[_mv_pid][_rkey] = _marching_upkeep_by_province[_mv_pid].get(_rkey, 0) + float(_rv) * _mv_count
+                except (TypeError, ValueError):
+                    pass
+
     updated = 0
     for details in all_details:
         pid = details.get("id")
         if not pid:
             continue
         building_effects = calculate_building_effects(details)
-        resource_flows = calculate_resource_flows(details, building_effects)
+        resource_flows = calculate_resource_flows(details, building_effects, marching_upkeep=_marching_upkeep_by_province.get(pid))
         net = resource_flows.get("total_net_production", {})
         trade_for_province = combined_trade_totals.get(pid, {}) if isinstance(combined_trade_totals, dict) else {}
         if isinstance(trade_for_province, dict):
@@ -2991,7 +3066,7 @@ def reset_population_prosperity():
                     "population_change": 0,
                     "prosperity": 0,
                     "prosperity_gain_per_tick": 0,
-                    "stockpiles": {},
+                    "stockpiles": {"Food": 100, "Wood": 100, "Stone": 100, "Mounts": 100},
                 }
             },
         )
@@ -3005,6 +3080,7 @@ def reset_population_prosperity():
         )
         return redirect(url_for("map_routes.tick_manager"))
     return render_template("reset_population_prosperity.html")
+
 
 @map_routes.route("/admin/commands/tick", methods=["GET", "POST"])
 def tick_house_commands():

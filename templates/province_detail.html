@@ -401,8 +401,9 @@
                         <th>Count</th>
                         <th>Owner</th>
                         <th>Currently At</th>
+                        <th>Next Province</th>
                         <th>Destination</th>
-                        <th>Steps left</th>
+                        <th>Progress</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -412,8 +413,16 @@
                         <td>{{ mv.count }}</td>
                         <td>{{ mv.owner_house }}</td>
                         <td>{{ mv.current_province }}</td>
+                        <td>{{ mv.next_province or '—' }}</td>
                         <td>{{ mv.destination }}</td>
-                        <td>{{ mv.steps_remaining }} tick{{ 's' if mv.steps_remaining != 1 else '' }}</td>
+                        <td>
+                            {{ mv.ticks_into_step }}/2 ticks
+                            {% if mv.steps_remaining > 0 %}
+                            &middot; {{ mv.steps_remaining }} step{{ 's' if mv.steps_remaining != 1 else '' }} left
+                            {% else %}
+                            &middot; arriving
+                            {% endif %}
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>
